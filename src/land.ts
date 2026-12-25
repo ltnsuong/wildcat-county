@@ -24,8 +24,8 @@ export type BuildId = 'tanks' | 'homes' | 'crew' | 'refinery' | 'school' | 'hosp
 /** `after`: contracts finished before it can be built. */
 export const BUILDS: Record<BuildId, { name: string; does: string; cost: number; after: number; max: number }> = {
   tanks: { name: 'Storage tanks', does: 'Room for 50% more in the tanks', cost: 900, after: 0, max: 99 }, homes: { name: 'Homes', does: 'Wells produce 6% more', cost: 1000, after: 1, max: 99 },
-  crew: { name: 'Field crew', does: 'Repairs broken wells by itself, faster with each level', cost: 2600, after: 2, max: 6 }, refinery: { name: 'Refinery', does: 'Turns spare crude oil into fuel', cost: 3000, after: 3, max: 99 },
-  school: { name: 'School', does: 'You gain 10% more experience', cost: 1800, after: 4, max: 99 }, hospital: { name: 'Hospital', does: '15% fewer breakdowns', cost: 2200, after: 5, max: 6 },
+  crew: { name: 'Field crew', does: 'Repairs broken wells by itself, and accidents cost 10% less', cost: 2600, after: 2, max: 6 }, refinery: { name: 'Refinery', does: 'Turns spare crude oil into fuel', cost: 3000, after: 3, max: 99 },
+  school: { name: 'School', does: 'You gain 10% more experience', cost: 1800, after: 4, max: 99 }, hospital: { name: 'Hospital', does: '15% fewer breakdowns and accidents', cost: 2200, after: 5, max: 6 },
   park: { name: 'Park', does: 'Clients pay 3% more', cost: 1500, after: 5, max: 99 }, lng: { name: 'LNG plant', does: 'Turns spare gas into LNG', cost: 5000, after: 6, max: 99 },
   hotel: { name: 'Hotel', does: 'Clients pay 5% more', cost: 3600, after: 7, max: 99 }, airport: { name: 'Airport', does: 'Clients come back sooner and pay 4% more', cost: 6000, after: 8, max: 99 },
   funfair: { name: 'Amusement park', does: 'Wells produce 5% more', cost: 4500, after: 9, max: 99 }, stadium: { name: 'Stadium', does: 'You gain 15% more experience', cost: 7000, after: 10, max: 99 },

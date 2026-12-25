@@ -8,7 +8,8 @@ import { HOUSE, makeHomeland } from './homeland';
 import * as N from './nation';
 import { placeOf } from './places';
 import * as L from './land';
-import type { Endless } from './levels';
+import { bank, prize, type Endless } from './levels';
+import * as A from './accidents';
 import { ENDLESS, ENDLESS_IDS } from './more';
 import { COIN, portrait, STAR } from './portrait';
 import { ARROW, GLOBE, icon, side } from './town';
@@ -43,23 +44,24 @@ export function makeJourney(h: JourneyHost) {
   const badge = () => `Lv ${w.level}`, rank = () => `${L.rank(w.level)}. ${L.short(L.xpFor(w.level + 1) - w.xp)} more experience to level ${w.level + 1}.`;
 
   // ---- games
-  let played: Endless | '' = ''; async function playGame(k: Endless) { played = k; gaming = true; hide(true); const n = w.lv[k] ?? 1, s = await ENDLESS[k].play(n, ++w.n * 7 + n); gaming = false; if (s) { w.lv[k] = n + 1; gain(12 * s); if (land) land.count.games++; h.store(); } hide(false); return s; }
+  let played: Endless | '' = ''; async function playGame(k: Endless) { played = k; rate0(); gaming = true; hide(true); const n = w.lv[k] ?? 1, s = await ENDLESS[k].play(n, ++w.n * 7 + n); gaming = false; if (s) { w.lv[k] = n + 1; gain(12 * s); if (land) land.count.games++; h.store(); } hide(false); return s; }
   const hide = (on: boolean) => { document.body.classList.toggle('story', on); if (nat.on) nat.hide(on); else if (land) b.show(!on); else h.home(!on); };
-  const coinsFor = (k: Endless, s: number) => Math.round(((50 + 8 * Math.min(40, w.lv[k] ?? 1)) * s * L.scale(land?.i ?? (nat.on ? w.last ?? 0 : 0))) / 10) * 10;
+  /** Prizes follow the prices of the country; at home, those of the last country. */
+  const rate0 = () => { bank.scale = L.scale(land?.i ?? (nat.on ? w.last ?? 0 : 0)); }, most = (k: Endless) => { rate0(); return prize(k, w.lv[k] ?? 1); };
   /** All games in one place, each with its own endless levels. */
   async function room() {
     for (;;) {
-      const r = await card(`<div class="card list"><header><h2>Games</h2>${close}</header><p class="ask">You never have to play. Every win gives money and experience, and the games get harder with each level.</p><div class="room"><button data-v="100">${PUZ}<b>Star puzzle</b><span>Level ${v.level}</span></button>${ENDLESS_IDS.map((k, i) => `<button data-v="${i + 1}">${ENDLESS[k].icon}<b>${ENDLESS[k].name}</b><span>Level ${w.lv[k] ?? 1}</span></button>`).join('')}</div></div>`);
+      const r = await card(`<div class="card list"><header><h2>Games</h2>${close}</header><p class="ask">You never have to play. Each game has its own prize. With each level it gets harder and pays more.</p><div class="room"><button data-v="100">${PUZ}<b>Star puzzle</b><span>Level ${v.level}</span></button>${ENDLESS_IDS.map((k, i) => `<button data-v="${i + 1}">${ENDLESS[k].icon}<b>${ENDLESS[k].name}</b><span>Level ${w.lv[k] ?? 1}, ${$n(most(k))}</span></button>`).join('')}</div></div>`);
       if (!r) return; if (r === 100) { gaming = true; hide(true); const s = await h.puzzle(); gaming = false; if (s) { gain(12 * s); if (land) land.count.games++; } hide(false); continue; }
       await win(ENDLESS_IDS[r - 1]);
     }
   }
-  async function win(k: Endless) { const s = await playGame(k); if (!s) return; const c = coinsFor(k, s); h.save.money += c; h.store(); play.coin(); say2(`You won ${$n(c)}.`); }
+  async function win(k: Endless) { const n = w.lv[k] ?? 1, s = await playGame(k); if (!s) return; const c = prize(k, n, s); h.save.money += c; h.store(); play.coin(); say2(`You won ${$n(c)}.`); }
   const say2 = (t: string) => { if (nat.on) nat.tip(t); else tip(t); };
   /** The least played games come first, in a mixed order, so that the same one never comes twice in a row. */
   const game = () => { const low = Math.min(...ENDLESS_IDS.map((k) => w.lv[k] ?? 1)), all = ENDLESS_IDS.filter((k) => k !== played), l = all.filter((k) => (w.lv[k] ?? 1) <= low + 1), from = l.length ? l : all; return from[(w.n * 5 + low) % from.length]; };
-  /** One won game pays for what is missing. */
-  async function earn(missing: number) { const k = game(), s = await playGame(k); if (!s) { say2('No problem. The money also comes in by itself if you wait.'); return false; } const c = Math.max(coinsFor(k, s), Math.ceil(missing)); h.save.money += c; h.store(); play.coin(); return true; }
+  /** One game for its own prize. True when that is enough for what the player wants. */
+  async function earn(missing: number) { const want = h.save.money + missing, k = game(), n = w.lv[k] ?? 1, s = await playGame(k); if (!s) { say2('No problem. The money also comes in by itself if you wait.'); return false; } const c = prize(k, n, s), left = want - h.save.money - c; h.save.money += c; h.store(); play.coin(); if (left > 0) say2(`You won ${$n(c)}. ${$n(L.about(left))} to go.`); return left <= 0; }
   const PUZ = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 6h16v16H6z" fill="#e8413a"/><path d="M26 6h16v16H26z" fill="#1f8fd0"/><path d="M6 26h16v16H6z" fill="#f0a01e"/><path d="M34 25l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" fill="#ffd23c" stroke="#c98200"/></svg>';
 
   // ---- travelling
@@ -87,16 +89,33 @@ export function makeJourney(h: JourneyHost) {
 
   // ---- work in a country
   const line = () => L.GOODS_LIST.filter((g) => L.makes(land!, g) || (g === 'oil' && !L.GOODS_LIST.some((x) => L.makes(land!, x)))), name = (g: L.Good) => L.country(land!.i).people[L.GOODS_LIST.indexOf(g)], face = (g: L.Good) => FACE[g][land!.i % 8] ?? WHO[g];
-  /** Shows a card with a price. When the money is short, a won game pays the rest. */
+  /** Shows a card with a price. When the money is short, the player can win some in a game. */
   const buy = async (html: string, c: number) => { const r = await card(html); return r === 1 || (r === 2 && (await earn(c - h.save.money))); };
   const pay = (coins: number) => { h.save.money = Math.max(0, h.save.money - coins); }, redraw = () => { view.sync(land!); view.crowd.clients(line()); h.store(); };
-  const nicer = (n: number) => (n < 100 ? n.toFixed(1) : L.short(n)), deal = (label: string, c: number) => (rich(c) ? `<button class="go" data-v="1">${label}</button>` : `<p class="short">You need ${$n(L.about(c - h.save.money))} more.</p><button class="go" data-v="2">Play a game to pay for it</button>`);
+  const nicer = (n: number) => (n < 100 ? n.toFixed(1) : L.short(n)), deal = (label: string, c: number) => (rich(c) ? `<button class="go" data-v="1">${label}</button>` : `<p class="short">You need ${$n(L.about(c - h.save.money))} more.</p><button class="go" data-v="2">Play and win ${$n(most(game()))}</button>`);
+  // ---- accidents
+  let before = '', chance = 1; const sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
+  /** Something goes wrong. The money runs out until the player decides; a wrong decision also breaks the well. */
+  async function accident(l: L.Land, k: number, at: A.Accident['at'], id = '') {
+    const p = l.plots[k], all = A.possible(l, p, at), a = all.find((x) => x.id === id) ?? pick(all.filter((x) => x.id !== before)), most = A.worst(l, h.save.money), here = land === l, made = p.s === 2; before = a.id; busy = true;
+    if (made) p.broken = true; h.store(); play.alarm(); if (here) { const w = plotAt(k); b.look(w.x, w.z + 8); if (a.fire) view.fire(k); tip('Accident!'); await sleep(h.calm ? 60 : 1500); }
+    const t0 = performance.now(), sec = () => (performance.now() - t0) / 1000, ways = a.ways.map((t, i) => ({ t, i })).sort(() => Math.random() - 0.5), clock = setInterval(() => { const e = document.querySelector('#loss'); if (e) e.textContent = $n(A.lost(most, sec(), true)); }, 200);
+    const r = await card(`<div class="card alarm"><p class="tag">${here ? 'Accident' : `A call from ${L.title(l.i)}`}</p><h2>${a.title}</h2><p>${a.text}</p><p class="loss">Lost so far <b id="loss">${$n(A.lost(most, 0, true))}</b></p><p class="ask">Decide quickly. What do you do?</p><div class="ways">${ways.map((q) => `<button class="way" data-v="${q.i + 1}">${q.t}</button>`).join('')}</div></div>`); clearInterval(clock);
+    const right = r === 1, c = A.lost(most, sec(), right); pay(c); view.fire(-1); if (made) p.broken = !right; if (right) gain(25); if (here) redraw(); h.store(); (right ? play.build : play.lose)();
+    await card(`<div class="card"><p class="tag">${right ? 'Under control' : 'It got worse'}</p><h2>${right ? 'Good decision' : 'That was wrong'}</h2><p class="loss">You lost <b>${$n(c)}</b></p>${right ? '' : `<p><b>Better:</b> ${a.ways[0].toLowerCase().replace(/^./, (x) => x.toUpperCase())}.</p>`}<p>${a.why}</p><p class="ask">Nobody was hurt.${!right && made ? ' The well stands still until it is repaired.' : ''}</p><button class="go" data-v="1">Go on</button></div>`); return right;
+  }
+  function crew(l: L.Land, dt: number) { if (!busy && l.b.crew && l.plots.some((p) => p.broken)) { if ((mend += dt) > 60 / l.b.crew) { mend = 0; l.plots.forEach((p) => { if (p.broken) { p.broken = false; l.count.repairs++; } }); if (l === land) tip('Your field crew has repaired the well.'); } } else mend = 0; }
+  /** Trouble at a producing well: mostly a breakdown, sometimes an accident. */
+  function mishap(l: L.Land) {
+    const ok = l.plots.map((_, k) => k).filter((k) => l.plots[k].s === 2); if (ok.length < 2 || l.plots.some((p) => p.broken)) return; const k = pick(ok);
+    if (Math.random() < A.SHARE * chance) { void accident(l, k, 'field'); return; } if (l !== land) return; l.plots[k].broken = true; play.no(); tip('A well has broken down! Tap the red wrench to repair it.');
+  }
   async function explore(k: number) {
     const l = land!, p = l.plots[k], c = L.costs.explore(l);
-    pay(c); const hit = L.explore(l, k); gain(20); redraw(); (hit ? play.win : play.lose)();
+    pay(c); if (Math.random() < A.risk(l, 'explore') * chance) await accident(l, k, 'drill'); const hit = L.explore(l, k); gain(20); redraw(); (hit ? play.win : play.lose)();
     await card(hit ? `<div class="card"><div class="bigico">${icon(p.p)}</div><h2>You found ${p.p === 'oil' ? 'oil' : 'gas'}!</h2><p>${p.size > 1.25 ? 'A large field. It will flow very well.' : p.size > 1 ? 'A good field, larger than most.' : 'A small field, but worth drilling.'}</p><button class="go" data-v="1">Great</button></div>` : '<div class="card"><h2>A dry hole</h2><p>There is no useful oil or gas here. This happens to every company. You can give the land back to nature, or try the next place.</p><button class="go" data-v="1">On to the next</button></div>');
   }
-  function drill(k: number) { const l = land!, p = l.plots[k], c = L.costs.drill(l); pay(c); L.drill(l, k); gain(30); redraw(); play.build(); tip(`The ${p.p} well is producing.`); }
+  async function drill(k: number) { const l = land!, p = l.plots[k], c = L.costs.drill(l), bad = Math.random() < A.risk(l, 'drill') * chance; pay(c); L.drill(l, k); gain(30); redraw(); play.build(); if (bad && !(await accident(l, k, 'drill'))) return; tip(`The ${p.p} well is producing.`); }
   function upgrade(k: number) {
     const l = land!, p = l.plots[k], c = L.costs.upgrade(l, p);
     pay(c); p.lv++; gain(8); redraw(); play.build(); if (p.lv === L.AUTO) { L.newOrder(l, p.p); tip(`Automatic! Your ${NAME[p.p][0]} now sells by itself.`, 6000); }
@@ -110,7 +129,7 @@ export function makeJourney(h: JourneyHost) {
   async function plotSheet(k: number) {
     const l = land!, p = l.plots[k], at = plotAt(k); b.look(at.x, at.z + 8);
     if (p.s === 0) { const c = L.costs.explore(l); if (await buy(`<div class="card"><header class="end">${close}</header><div class="bigico">${LENS}</div><h2>Explore this place</h2><p>Shoot seismic and drill a test well. About ${L.CHANCE * 10} of 10 test wells find oil or gas.</p>${deal(`Explore for ${$n(c)}`, c)}</div>`, c)) await explore(k); return; }
-    if (p.s === 1) { const c = L.costs.drill(l); if (await buy(`<div class="card"><header class="end">${close}</header><div class="bigico">${BIT}</div><h2>Drill the ${p.p} well</h2><p>Then it starts to produce.</p>${deal(`Drill for ${$n(c)}`, c)}</div>`, c)) drill(k); return; }
+    if (p.s === 1) { const c = L.costs.drill(l); if (await buy(`<div class="card"><header class="end">${close}</header><div class="bigico">${BIT}</div><h2>Drill the ${p.p} well</h2><p>Then it starts to produce.</p>${deal(`Drill for ${$n(c)}`, c)}</div>`, c)) await drill(k); return; }
     if (p.s === 3) { const c = L.costs.restore(l); if (!(await buy(`<div class="card"><header class="end">${close}</header><h2>Give the land back</h2><p>Close the well safely and ${L.country(l.i).sea ? 'build a reef for fish' : 'plant trees'}. Your company gains experience.</p>${deal(`Restore for ${$n(c)}`, c)}</div>`, c))) return; pay(c); p.s = 4; gain(60); redraw(); play.build(); return; }
     if (p.s === 4) { tip('Nature is back here.'); return; } if (p.broken) return repair(k);
     for (;;) { const c = L.costs.upgrade(l, p), next = { ...p, lv: p.lv + 1 };
@@ -149,7 +168,7 @@ export function makeJourney(h: JourneyHost) {
       case 'upgrade': { const p = l.plots[i.plot]; return { art: icon(p.p), title: `Upgrade ${p.p === 'oil' ? 'an oil' : 'a gas'} well to level ${p.lv + 1}`, why: p.lv < L.AUTO ? `Your ${NAME[p.p][0]} will sell by itself.` : goal || 'It will produce 20% more.', go: `Upgrade<br>${price}` }; }
       case 'area': return { art: LOCK, title: 'Open a new area', why: 'Four more places to explore.', go: `Open<br>${price}` };
       case 'build': { const n = l.b[i.b] ?? 0; return { art: CRANE, title: n ? `${L.BUILDS[i.b].name}, level ${n + 1}` : `Build: ${L.BUILDS[i.b].name.toLowerCase()}`, why: `${does(i.b)}.`, go: `${n ? 'Upgrade' : 'Build'}<br>${price}` }; }
-      case 'game': { const t = words(i.then); return { art: ENDLESS[game()].icon, title: t.title, why: `You need ${$n(L.about(i.missing))} more. Win a quick game and it is paid.`, go: 'Play' }; }
+      case 'game': { const t = words(i.then); return { art: ENDLESS[game()].icon, title: t.title, why: `You need ${$n(L.about(i.missing))} more. A quick game pays up to ${$n(most(game()))}.`, go: `Play<br>${$n(most(game()))}` }; }
     }
   }
   async function follow() {
@@ -189,20 +208,20 @@ export function makeJourney(h: JourneyHost) {
   };
   /** The country that sends money while the player is at home. */
   const source = () => w.lands[w.last ?? 0] as L.Land | undefined, rate = (l: L.Land) => L.autoIncome(l) / 2 + L.royalty(l) / 60; let part = 0;
-  const nat = makeHomeland({ nation, money: () => h.save.money, pay, store() { L.goodName.bonus = N.bonus(nation); h.store(); }, gain, screen: h.screen, calm: h.calm, badge, rank, world: () => void world(), earn, card, income: () => { const l = source(); return l && rate(l) > 0 ? { name: L.title(l.i), perMinute: L.about(rate(l) * 60) } : null; }, abroad: () => { const l = source(); if (l && !(L.finished(l) && !w.lands[l.i + 1])) enter(l); else void travel(l ? l.i + 1 : 0); }, busy: () => busy || gaming });
+  const nat = makeHomeland({ nation, money: () => h.save.money, pay, store() { L.goodName.bonus = N.bonus(nation); h.store(); }, gain, screen: h.screen, calm: h.calm, badge, rank, world: () => void world(), earn, prize: () => $n(most(game())), card, income: () => { const l = source(); return l && rate(l) > 0 ? { name: L.title(l.i), perMinute: L.about(rate(l) * 60) } : null; }, abroad: () => { const l = source(); if (l && !(L.finished(l) && !w.lands[l.i + 1])) enter(l); else void travel(l ? l.i + 1 : 0); }, busy: () => busy || gaming });
   return {
     get scene() { return nat.on ? nat.scene : view.scene; }, badge, rank, gain, room, world, save: w, act: (k: string, id: string) => act[k]?.(id, root.getBoundingClientRect()),
-    get on() { return !!land || nat.on; }, get busy() { return busy || gaming; }, get playing() { return gaming; }, get view() { return nat.on ? nat.view : b.view; }, earn, goNation, get nation() { return nation; }, get land() { return land; }, get open() { return open(); }, get at() { return w.at; },
+    get on() { return !!land || nat.on; }, get busy() { return busy || gaming; }, get playing() { return gaming; }, get view() { return nat.on ? nat.view : b.view; }, earn, prize: () => $n(most(game())), goNation, /** For tests: how often things go wrong, and one accident at once. */ set chance(n: number) { chance = n; }, accident: (id = '') => { const l = land ?? source()!, a = A.ACCIDENTS.find((x) => x.id === id)!; return accident(l, l.plots.findIndex((p) => p.s === 2 && (!a.gas || p.p === 'gas')), a.at, id); }, get nation() { return nation; }, get land() { return land; }, get open() { return open(); }, get at() { return w.at; },
     /** Continue where the player left off. */
     resume() { if (w.at === -2 && open()) { goNation(); return true; } if (w.at >= 0 && w.lands[w.at]) { enter(w.lands[w.at]); return true; } return false; },
     /** Level-ups are celebrated when nothing else is open. */
     party: () => void party(),
     tick(t: number, dt: number) {
-      if (nat.on) { nat.tick(t, dt); const l = source(); if (l) { l.seen = Date.now(); if ((part += rate(l) * dt) >= 1) { h.save.money += Math.floor(part); part %= 1; } } if ((saveIn -= dt) < 0) { saveIn = 5; h.store(); } return; }
+      if (nat.on) { nat.tick(t, dt); const l = source(); if (l) { crew(l, dt); /* Trouble abroad reaches the player at home by phone, less often */ if (!busy && !gaming && !nat.holding && (trouble += dt) > L.calm(l)) { trouble = 0; mishap(l); } l.seen = Date.now(); if ((part += rate(l) * dt) >= 1) { h.save.money += Math.floor(part); part %= 1; } } if ((saveIn -= dt) < 0) { saveIn = 5; h.store(); } return; }
       const l = land; if (!l) return; clock += dt; L.run(l, dt); l.seen = Date.now(); view.tick(t, dt, h.calm, b.at); if ((saveIn -= dt) < 0) { saveIn = 5; h.store(); }
       if ((scan += dt) > 0.4) { scan = 0; automatic(l); }
-      if (l.b.crew && l.plots.some((p) => p.broken)) { if ((mend += dt) > 60 / l.b.crew) { mend = 0; l.plots.forEach((p) => { if (p.broken) { p.broken = false; l.count.repairs++; } }); tip('Your field crew has repaired the well.'); } } else mend = 0;
-      if (!busy && !gaming && L.wells(l).length > 1 && (trouble += dt) > L.calm(l)) { trouble = 0; if (!l.plots.some((p) => p.broken)) { const ok = l.plots.map((p, k) => ({ p, k })).filter((x) => x.p.s === 2), x = pick(ok); x.p.broken = true; play.no(); tip('A well has broken down! Tap the red wrench to repair it.'); } }
+      crew(l, dt);
+      if (!busy && !gaming && L.wells(l).length > 1 && (trouble += dt) > L.calm(l)) { trouble = 0; mishap(l); }
     },
     /** Runs after the camera has moved, so that the bubbles stay in place. */
     draw(dt: number) {

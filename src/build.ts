@@ -51,7 +51,7 @@ export function makeBuild(h: Host) {
   /** Upgraded products need no taps. In the view from above a client has to be there; elsewhere sales go on in the background. */
   const automatic = () => { for (const o of SOURCES) if (auto(o.p) && (ready[o.id] ?? 0) >= cap(o) * 0.35) { if (town.on) town.bring(o); else collect(o); } for (const p of KINDS) if (auto(p) && full(p)) { if (town.on) town.serve(p); else if (now - (sold[p] ?? -99) > 12) { sold[p] = now; sell(p); } } };
   const town = makeTown({
-    coins: () => h.save.money, open: () => trip.open, task: next, cost, stock: (p) => g.stock[p], ready: (o) => (makes(o.p) ? ready[o.id] ?? 0 : 0), clients: wants, collect, calm, cap, auto, up, upCost, upgrade: (p) => void upgrade(p), screen: h.screen,
+    coins: () => h.save.money, prize: () => trip.prize(), open: () => trip.open, task: next, cost, stock: (p) => g.stock[p], ready: (o) => (makes(o.p) ? ready[o.id] ?? 0 : 0), clients: wants, collect, calm, cap, auto, up, upCost, upgrade: (p) => void upgrade(p), screen: h.screen,
     short: (t) => (can(t) ? '' : `You need ${money(about(cost(t) - h.save.money))} more.`),
     deal: (p) => { const o = g.order[p]; return makes(p) && o ? { need: o.need, have: Math.min(o.need, Math.floor(g.stock[p])), pay: worth(p, o.need), ask: PRODUCTS[p].asks[o.ask] } : null; },
     sell: (p) => sell(p),
@@ -82,7 +82,7 @@ export function makeBuild(h: Host) {
     if (!n || n.chapter !== t.chapter) { play.win(); const c = CHAPTERS[t.chapter], q = n && CHAPTERS[n.chapter]; look(5, -4, 118); await card(`<p class="tag">Chapter ${t.chapter + 1} complete</p><h2>${c.name}</h2><p class="bigstars">${`<span class="on">${STAR}</span>`.repeat(3)}</p><p>${n ? 'A new client is waiting.' : 'You built it all, from the first licence to the last flower, on land and at sea. Now the world is waiting. Tap World and build your next country.'}</p>`, n ? 'Go on' : 'Enjoy the valley'); if (q) await say([{ who: q.who, text: q.text }]); else await wait(calm ? 50 : 1800); }
     story(false);
   }
-  /** When the money is short, one won game pays for the next step. */
+  /** When the money is short, a game pays its prize. The step goes on as soon as the money is enough. */
   async function payByGame() { const t = next(); if (!t || talking || (!can(t) && !(await trip.earn(cost(t) - h.save.money)))) return; await doTask(t); }
   const wish = (c: number) => { const q = CHAPTERS[c]; return `<div class="wish"><div class="face">${portrait(q.who)}</div><p><b>${PEOPLE[q.who].name}, ${PEOPLE[q.who].role}</b><br>${q.text}</p></div>`; };
   /** The valley from above. The first time, the story explains it. */

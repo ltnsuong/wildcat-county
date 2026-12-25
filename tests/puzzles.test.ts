@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rng } from '../src/match';
-import { type Endless, NEWS, SMALLER, TUNE } from '../src/levels';
+import { bank, type Endless, NEWS, prize, SMALLER, TUNE } from '../src/levels';
 import * as P from '../src/puzzles';
 import { EASY, EXPERT, HARDER, quiz, sum } from '../src/quiz';
 describe('endless games', () => {
@@ -25,5 +25,12 @@ describe('every level is harder than the last', () => {
     }
     // The first surprise comes early
     expect(NEWS[k].at[0][0]).toBeLessThan(6);
+  });
+});
+
+describe('prizes', () => {
+  it('every game pays its own prize, more at every level and with more stars', () => {
+    bank.scale = 1; for (const k of Object.keys(TUNE) as Endless[]) for (let l = 1; l < 300; l++) { expect(prize(k, l + 1)).toBeGreaterThan(prize(k, l)); expect(prize(k, l, 1)).toBeLessThan(prize(k, l, 2)); expect(prize(k, l, 2)).toBeLessThan(prize(k, l, 3)); }
+    expect(new Set(Object.keys(TUNE).map((k) => prize(k as Endless, 1))).size).toBeGreaterThan(8);
   });
 });

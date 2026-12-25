@@ -55,3 +55,10 @@ export const ahead = (k: Endless, l: number) => newsAt(k, l + 1) ?? `${NEWS[k].m
 /** Hue and strength of the background. It changes every five levels, so that far levels look different from the first ones. */
 const HUES: Record<Endless, [number, number]> = { sort: [268, 34], pack: [206, 56], steer: [24, 42], mud: [352, 38], rocks: [34, 34], fill: [152, 40], leaks: [218, 20], merge: [286, 30], quiz: [226, 48], pipes: [186, 46], seismic: [40, 46], drill: [14, 30], logs: [168, 34], cooling: [198, 62], model: [96, 26], tower: [328, 38] };
 export const backdrop = (k: Endless, l: number) => { const [h, s] = HUES[k], hue = (h + Math.floor((l - 1) / 5) * 47) % 360; return `radial-gradient(circle at 50% 22%, hsl(${hue} ${s}% 34%), hsl(${(hue + 14) % 360} ${s}% 13%))`; };
+
+/** What a win pays: every game has its own prize, and it grows with every level. The longer games pay more. */
+export const PAY: Record<Endless, number> = { sort: 420, pack: 460, steer: 400, mud: 320, rocks: 380, fill: 320, leaks: 360, merge: 520, quiz: 400, pipes: 440, seismic: 320, drill: 360, logs: 420, cooling: 360, model: 480, tower: 340 };
+/** Richer countries pay more; the journey sets this before a game. */
+export const bank = { scale: 1 };
+/** Three stars pay everything, two pay three quarters, one pays half. */
+export const prize = (k: Endless, level: number, stars = 3) => Math.round((PAY[k] * (1 + 0.12 * (level - 1)) * bank.scale * [0, 0.5, 0.75, 1][stars]) / 10) * 10;

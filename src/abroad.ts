@@ -59,11 +59,11 @@ const LOOKS: Looks[] = [
 export function makeAbroad() {
   const scene = new T.Scene(), sun = new T.DirectionalLight('#fff4dc', 2.5), sky = new T.HemisphereLight('#dff1ff', '#b99a72', 1.6), base = new T.Group(), M = new T.Matrix4(); scene.add(base, sun, sun.target, sky);
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06; Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 260 });
-  const crowd = makeCrowd(scene, MARKET, GOODS_LIST, {}), piles = makePiles(scene), now = new Map<string, { key: string; o: Obj }>(), pops: { o: T.Object3D; t: number }[] = []; let sea = false, bits: T.InstancedMesh | null = null, truck: T.Object3D | null = null, ship: T.Object3D | null = null, trip = -1, smoke: T.Mesh[] = [], seen: Land | null = null;
+  const crowd = makeCrowd(scene, MARKET, GOODS_LIST, {}), piles = makePiles(scene), now = new Map<string, { key: string; o: Obj }>(), pops: { o: T.Object3D; t: number }[] = []; let sea = false, bits: T.InstancedMesh | null = null, truck: T.Object3D | null = null, ship: T.Object3D | null = null, trip = -1, smoke: T.Mesh[] = [], flames: T.Mesh[] = [], burning = -1, seen: Land | null = null;
   const drop = (o: T.Object3D) => { o.removeFromParent(); o.traverse((m) => (m as T.Mesh).geometry?.dispose()); };
   const put = (id: string, key: string, x: number, z: number, build: () => Obj, pop: boolean) => { const c = now.get(id); if (c?.key === key) return; if (c) drop(c.o); const o = build(); o.position.set(x, 0, z); scene.add(o); now.set(id, { key, o }); if (pop) { pops.push({ o, t: 0 }); o.scale.y = 0.001; } };
   return {
-    scene, crowd, empty: (id: string) => piles.fill(id, 0), truck() { if (trip < 0) trip = 0; },
+    scene, crowd, /** The well that is on fire, or -1. */ fire(k: number) { burning = k; }, empty: (id: string) => piles.fill(id, 0), truck() { if (trip < 0) trip = 0; },
     /** Draws the land of a country. */
     load(l: Land) {
       const c = country(l.i), look = placeOf(l.i), r = rng(l.i * 19 + 3); sea = c.sea; seen = l; [...base.children].forEach(drop); for (const v of now.values()) drop(v.o); now.clear(); pops.length = 0; piles.clear(); crowd.clear(LOOKS[l.i % LOOKS.length]); trip = -1;
@@ -80,7 +80,7 @@ export function makeAbroad() {
       const one = look.plant().mesh(), list: [number, number, number][] = []; for (let i = 0; i < 900 && list.length < look.trees; i++) { const x = -110 + r() * 220, z = -82 + r() * 172; if (!busy(x, z)) list.push([x, z, 0.8 + r() * 0.8]); }
       const im = new T.InstancedMesh(one.geometry, one.material, list.length), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0); list.forEach(([x, z, s], i) => { const far = Math.max(0, Math.abs(x) - 74, z - 82, sea ? 0 : -z - 72); im.setMatrixAt(i, M.compose(new T.Vector3(x, far > 0 ? Math.max(0, look.rise(far, x, z)) : 0, z), q.setFromAxisAngle(up, x), new T.Vector3(s, s, s))); }); im.castShadow = true; base.add(im);
       truck = tankerTruck(look.hues[0]); base.add(truck); ship = null; if (sea) { ship = new T.Group(); ship.add(new Kit().box(5, 2.4, 17, '#18497a', 0, 0.1, 0).add(new T.ConeGeometry(2.5, 5, 4), '#18497a', [0, 0.1, 10.5], [Math.PI / 2, 0.785, 0]).box(4.6, 3, 3.4, PALE, 0, 2.6, -5.5).box(4.7, 0.7, 2, '#29404e', 0, 3.4, -4.7).box(3.6, 1.2, 6, '#d23c2e', 0, 1.8, 1.5).mesh()); base.add(ship); }
-      smoke = Array.from({ length: 8 }, () => { const m = new T.Mesh(new T.IcosahedronGeometry(0.8, 1), new T.MeshLambertMaterial({ color: '#4a4a50', transparent: true, opacity: 0.8 })); m.visible = false; base.add(m); return m; }); this.sync(l, false);
+      smoke = Array.from({ length: 8 }, () => { const m = new T.Mesh(new T.IcosahedronGeometry(0.8, 1), new T.MeshLambertMaterial({ color: '#4a4a50', transparent: true, opacity: 0.8 })); m.visible = false; base.add(m); return m; }); burning = -1; flames = Array.from({ length: 14 }, (_, i) => { const m = new T.Mesh(new T.IcosahedronGeometry(0.9, 0), new T.MeshBasicMaterial({ color: ['#ff6a1f', '#ffb52e', '#e8341c'][i % 3] })); m.visible = false; base.add(m); return m; }); this.sync(l, false);
     },
     /** Brings the scene in line with the state of the land. */
     sync(l: Land, pop = true) {
@@ -96,6 +96,7 @@ export function makeAbroad() {
       if (bits) { for (let i = 0; i < 110; i++) { const f = (t * 0.05 + i * 0.618) % 1, x = ((i * 37.7) % 190) - 95 + Math.sin(t * 0.3 + i) * 2, z = -90 + ((i * 53.3) % 94); bits.setMatrixAt(i, M.makeScale(Math.sin(f * Math.PI), 1, 1).setPosition(x, -1.1, z)); } bits.instanceMatrix.needsUpdate = true; }
       if (truck) { if (trip >= 0) trip += dt * 14; if (trip > 190) trip = -1; const x = trip < 0 ? 26 : trip < 95 ? 26 - trip * 1.0 : -69 + (trip - 95); truck.position.set(x, 0.05, trip < 0 ? 22 : trip < 95 ? 16.8 : 19.4); truck.rotation.y = trip >= 95 ? Math.PI / 2 : -Math.PI / 2; }
       if (ship) { const a = t * 0.05, d = Math.cos(a); ship.position.set(Math.sin(a) * 85, -1.1 + 0.12 * Math.sin(t * 1.3), -64 - 5 * d); ship.rotation.y = d > 0 ? Math.PI / 2 : -Math.PI / 2; }
+      flames.forEach((m, i) => { m.visible = burning >= 0; if (burning < 0) return; const w = plotAt(burning), f = (t * 1.3 + i / 14) % 1; m.position.set(w.x + 2.4 + Math.sin(i * 7) * 1.3 * (1 - f), (sea ? 2.2 : 0.4) + f * 5, w.z + 2 + Math.cos(i * 5) * 1.3 * (1 - f)); m.scale.setScalar(1.25 * (1 - f) + 0.15); m.rotation.set(i, t * 3, i); });
       const bad = l.plots.findIndex((p) => p.broken); smoke.forEach((m, i) => { m.visible = bad >= 0; if (bad < 0) return; const w = plotAt(bad), f = (t * 0.5 + i / 8) % 1; m.position.set(w.x - 1 + Math.sin(i * 9) * 0.6 + f * 1.5, 2 + f * 8, w.z); m.scale.setScalar(0.5 + f * 1.8); (m.material as T.MeshLambertMaterial).opacity = 0.8 * (1 - f); });
     },
     round: roundOf,

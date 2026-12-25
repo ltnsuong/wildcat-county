@@ -6,7 +6,13 @@ export interface Cell { i: number; j: number }
 /** Something small that the player put on the map. */
 export interface Extra { k: ExtraId; x: number; z: number; turn: number }
 /** `trips`: how many contracts each country had finished when the player last came home. */
-export interface Nation { lots: Lot[]; done: number; spent: number; trips: Record<number, number>; extras: Extra[] }
+export interface Nation { lots: Lot[]; done: number; spent: number; trips: Record<number, number>; extras: Extra[];
+  /** Where the ministry stands, and its quarter turns. */
+  hall?: Cell & { turn?: number };
+  /** The western block of the airport, which is four blocks long. */
+  port?: Cell;
+  /** Wild trees that the player took away or moved. */
+  gone?: number[] }
 export const freshNation = (): Nation => ({ lots: [], done: 0, spent: 0, trips: {}, extras: [] });
 
 /** `people`: how many live or work there for each level. */
@@ -27,7 +33,7 @@ const FIRST: HomeId[] = ['homes', 'school', 'shops', 'park', 'homes', 'hospital'
 const LATER: HomeId[] = ['homes', 'office', 'homes', 'school', 'shops', 'homes', 'park', 'office', 'hotel', 'homes', 'hospital', 'shops', 'homes', 'office', 'solar', 'funfair', 'homes', 'stadium'];
 const kind = (k: number): HomeId => FIRST[k] ?? LATER[(k - FIRST.length) % LATER.length];
 
-/** The map is a grid of blocks around the ministry. Four blocks are kept free for the airport. */
+/** The map is a grid of blocks around the ministry. Four blocks are kept free until the airport is built. */
 export const PITCH = { x: 20, z: 19 }, RINGS = 5, AIRPORT = { x: -PITCH.x / 2, z: 2 * PITCH.z };
 export const CELLS: Cell[] = [];
 for (let r = 1; r <= RINGS; r++) {
@@ -37,22 +43,37 @@ for (let r = 1; r <= RINGS; r++) {
   ring.sort((a, b) => ((Math.atan2(a.i, a.j) + 6.4) % 6.283) - ((Math.atan2(b.i, b.j) + 6.4) % 6.283));
   CELLS.push(...ring);
 }
+/** Every block of the grid: also those where the ministry and the airport stand at first. */
+export const ALL: Cell[] = [...CELLS, { i: 0, j: 0 }, ...[-2, -1, 0, 1].map((i) => ({ i, j: 2 }))];
 export const cellAt = (c: { i: number; j: number }) => ({ x: c.i * PITCH.x, z: c.j * PITCH.z });
 const same = (a: Cell, b: Cell) => a.i === b.i && a.j === b.j;
+export const hallOf = (n: Nation): Cell => n.hall ?? { i: 0, j: 0 }, portOf = (n: Nation): Cell => n.port ?? { i: -2, j: 2 };
+export const portAt = (c: Cell) => ({ x: (c.i + 1.5) * PITCH.x, z: c.j * PITCH.z }), portUnder = (x: number, z: number): Cell => ({ i: Math.round(x / PITCH.x - 1.5), j: Math.round(z / PITCH.z) });
+const strip = (c: Cell) => [0, 1, 2, 3].map((k) => ({ i: c.i + k, j: c.j })), hasPort = (n: Nation) => n.lots.some((l) => l.b === 'airport');
+/** Stands for the ministry where a lot number is expected. */
+export const HALL = -2;
+const near = (a: Cell, b: Cell) => Math.max(Math.abs(a.i - b.i), Math.abs(a.j - b.j)) === 1;
 /** Older saved games have no chosen places: their buildings keep the blocks they had. */
 export function settle(n: Nation) { n.extras ??= []; let at = 0; for (const l of n.lots) if (l.b !== 'airport') { l.at ??= CELLS[at]; at++; } return n; }
 export const cellOf = (n: Nation, k: number) => n.lots[k]?.at ?? null;
-export const placeOf = (n: Nation, k: number) => { const c = cellOf(n, k); return c ? cellAt(c) : AIRPORT; };
+export const placeOf = (n: Nation, k: number) => { const c = cellOf(n, k); return c ? cellAt(c) : portAt(portOf(n)); };
 export const cellUnder = (x: number, z: number): Cell => ({ i: Math.round(x / PITCH.x), j: Math.round(z / PITCH.z) });
 export const lotOn = (n: Nation, c: Cell) => n.lots.findIndex((l) => l.at && same(l.at, c));
 /** Can a building stand on this block? It must be free and touch the town, so that the roads meet. `skip`: the lot that moves. */
 export function freeCell(n: Nation, c: Cell, skip = -1): boolean {
-  if (!CELLS.some((q) => same(q, c)) || lotOn(n, c) >= 0 || n.extras.some((e) => same(cellUnder(e.x, e.z), c))) return false;
-  const near = (q: Cell) => Math.max(Math.abs(q.i - c.i), Math.abs(q.j - c.j)) === 1;
-  return near({ i: 0, j: 0 }) || n.lots.some((l, k) => k !== skip && l.at && near(l.at)) || (c.j > 0 && c.j < 4 && c.i > -4 && c.i < 3 && n.lots.some((l) => l.b === 'airport'));
+  if (!ALL.some((q) => same(q, c)) || lotOn(n, c) >= 0 || strip(portOf(n)).some((q) => same(q, c)) || (skip !== HALL && same(hallOf(n), c)) || n.extras.some((e) => same(cellUnder(e.x, e.z), c))) return false;
+  if (skip === HALL && !n.lots.length) return true;
+  return (skip !== HALL && near(hallOf(n), c)) || n.lots.some((l, k) => k !== skip && l.at && near(l.at, c)) || (hasPort(n) && strip(portOf(n)).some((q) => near(q, c)));
 }
+/** Can the airport lie here? It needs four free blocks in a row, beside the town. */
+export function freePort(n: Nation, c: Cell): boolean {
+  const s = strip(c); return s.every((q) => ALL.some((a) => same(a, q)) && lotOn(n, q) < 0 && !same(hallOf(n), q) && !n.extras.some((e) => same(cellUnder(e.x, e.z), q))) && s.some((q) => near(hallOf(n), q) || n.lots.some((l) => l.at && near(l.at, q)));
+}
+export const nextPort = (n: Nation) => (freePort(n, portOf(n)) ? portOf(n) : ALL.find((c) => freePort(n, c)) ?? portOf(n));
+/** Is there a building, the ministry or the airport on this block? */
+export const covered = (n: Nation, c: Cell) => same(hallOf(n), c) || lotOn(n, c) >= 0 || (hasPort(n) && strip(portOf(n)).some((q) => same(q, c)));
 /** The block the game suggests. */
-export const nextCell = (n: Nation): Cell | undefined => CELLS.find((c) => freeCell(n, c));
+export const nextCell = (n: Nation): Cell | undefined => ALL.find((c) => freeCell(n, c));
 export const hasRoom = (n: Nation) => !!nextCell(n);
 
 // ---- objects of the player's own choice
@@ -69,8 +90,8 @@ export function fits(n: Nation, k: ExtraId, x: number, z: number, skip = -1): bo
   const { r } = EXTRAS[k], c = cellUnder(x, z), dx = Math.abs(x - c.i * PITCH.x), dz = Math.abs(z - c.j * PITCH.z);
   // Roads run between the blocks, also where the town has not grown yet
   if (Math.abs(x) > EDGE || Math.abs(z) > EDGE || dx > 7.9 - r || dz > 7.4 - r) return false;
-  if (c.j === 2 && c.i >= -2 && c.i <= 1) return false;
-  if ((same(c, { i: 0, j: 0 }) || lotOn(n, c) >= 0) && (r > 0.7 || (dx < 6.5 && dz < 6))) return false;
+  if (strip(portOf(n)).some((q) => same(q, c))) return false;
+  if ((same(c, hallOf(n)) || lotOn(n, c) >= 0) && (r > 0.7 || (dx < 6.5 && dz < 6))) return false;
   return n.extras.every((e, q) => q === skip || Math.hypot(e.x - x, e.z - z) >= (r + EXTRAS[e.k].r) * 0.9);
 }
 /** The closest free ground to a tapped point, or null. */
@@ -96,7 +117,7 @@ export function plans(n: Nation): Plan[] {
   return n.done > 5 && n.done % 3 === 2 ? [ups[0], main, ...more, ...ups.slice(1)] : [main, ...more, ...ups];
 }
 export function build(n: Nation, p: Plan, at?: Cell, turn = 0) {
-  if (p.lot < n.lots.length) n.lots[p.lot].lv = p.lv; else n.lots.push(p.b === 'airport' ? { b: p.b, lv: 1 } : { b: p.b, lv: 1, at: { ...(at ?? nextCell(n)!) }, turn });
+  if (p.lot < n.lots.length) n.lots[p.lot].lv = p.lv; else if (p.b === 'airport') { n.port = { ...(at ?? nextPort(n)) }; n.lots.push({ b: p.b, lv: 1, turn }); } else n.lots.push( { b: p.b, lv: 1, at: { ...(at ?? nextCell(n)!) }, turn });
   n.done++; n.spent += p.coins;
 }
 export const people = (n: Nation) => 180 + n.lots.reduce((a, l) => a + HOMES[l.b].people * l.lv, 0) + n.extras.reduce((a, e) => a + (EXTRAS[e.k].people ?? 0), 0);

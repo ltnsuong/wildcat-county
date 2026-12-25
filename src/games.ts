@@ -3,8 +3,9 @@ import { play } from './chime';
 import { rng } from './match';
 import { dome } from './pictures';
 import { flow, joined, net, turn } from './pipes';
-import { ahead, backdrop, type Endless, NEWS, newsAt, TUNE } from './levels';
-import { STAR } from './portrait';
+import { ahead, backdrop, type Endless, NEWS, newsAt, prize, TUNE } from './levels';
+import { short } from './land';
+import { COIN, STAR } from './portrait';
 export interface Api { say(t: string, good?: boolean): void; finish(stars: number, text: string): void; over(): boolean;
   /** Star time: three stars until `s` seconds have passed, two until twice that, then one. It starts with the first touch. */
   clock(s: number): void }
@@ -19,14 +20,14 @@ export function stage(title: string, text: string, setup: (body: HTMLElement, ap
   return new Promise((resolve) => {
     const e = $('#game'), d = dress; let over = false, best = 3; dress = null;
     const now = d && newsAt(d.k, d.level), rules = d ? NEWS[d.k].at.filter((n) => n[0] < d.level && !n[1].startsWith('The goal')).slice(-2).map((n) => n[1]) : [], news = now ? ` <b class="fresh">New: ${now}</b>` : rules.length ? ` <em>${rules.join(' ')}</em>` : ''; e.style.background = d ? backdrop(d.k, d.level) : '';
-    e.innerHTML = `${d ? `<div class="gart">${d.art}</div>` : ''}<header><button type="button" class="x" id="g-exit" aria-label="Leave">×</button><h2>${title}${d ? `<small>Level ${d.level}</small>` : ''}</h2><span class="sclock" hidden>${STAR.repeat(3)}<i></i></span></header><p class="how">${text}${news}</p><div class="stage"></div><p class="gnote" role="status"></p>`; e.hidden = false;
+    e.innerHTML = `${d ? `<div class="gart">${d.art}</div>` : ''}<header><button type="button" class="x" id="g-exit" aria-label="Leave">×</button><h2>${title}${d ? `<small>Level ${d.level}, win $${short(prize(d.k, d.level))}</small>` : ''}</h2><span class="sclock" hidden>${STAR.repeat(3)}<i></i></span></header><p class="how">${text}${news}</p><div class="stage"></div><p class="gnote" role="status"></p>`; e.hidden = false;
     const close = (n: number) => { over = true; window.onpointermove = window.onpointerup = window.onpointercancel = null; e.hidden = true; e.replaceChildren(); hook({}); resolve(n); };
     e.querySelector<HTMLElement>('#g-exit')!.onclick = () => { play.tap(); close(0); };
     setup(e.querySelector<HTMLElement>('.stage')!, {
       say(t, good = true) { const n = e.querySelector('.gnote')!; n.textContent = t; n.classList.toggle('bad', !good); (good ? play.build : play.no)(); }, over: () => over,
       clock(s) { const c = e.querySelector<HTMLElement>('.sclock')!, bar = c.querySelector('i')!, stars = [...c.querySelectorAll('svg')]; let t = 0, go = false, last = performance.now(); c.hidden = false; e.addEventListener('pointerdown', () => { go = true; }, { once: true });
         const run = (n: number) => { if (over) return; if (go) t += Math.min(0.1, (n - last) / 1000); last = n; best = t <= s ? 3 : t <= 2 * s ? 2 : 1; stars.forEach((x, i) => x.classList.toggle('gone', i >= best)); bar.style.transform = `scaleX(${best > 1 ? 1 - (t % s) / s : 0})`; requestAnimationFrame(run); }; requestAnimationFrame(run); },
-      finish(won, msg) { const stars = Math.min(won, best); over = true; play.win(); setTimeout(() => { const v = document.createElement('div'); v.className = 'veil'; v.innerHTML = `<div class="card"><h2>Well done!</h2><p class="bigstars">${[1, 2, 3].map((k) => `<span class="${k <= stars ? 'on' : ''}">${STAR}</span>`).join('')}</p><p>${msg}</p>${d ? `<p class="next"><b>Level ${d.level + 1}</b> ${ahead(d.k, d.level)}</p>` : ''}<button type="button" class="go" id="g-ok">Continue</button></div>`; e.append(v); v.querySelector<HTMLElement>('#g-ok')!.onclick = () => { play.tap(); close(stars); }; }, 900); },
+      finish(won, msg) { const stars = Math.min(won, best); over = true; play.win(); setTimeout(() => { const v = document.createElement('div'); v.className = 'veil'; v.innerHTML = `<div class="card"><h2>Well done!</h2><p class="bigstars">${[1, 2, 3].map((k) => `<span class="${k <= stars ? 'on' : ''}">${STAR}</span>`).join('')}</p>${d ? `<p class="reward">$${short(prize(d.k, d.level, stars))} ${COIN}</p>` : ''}<p>${msg}</p>${d ? `<p class="next"><b>Level ${d.level + 1}</b> pays $${short(prize(d.k, d.level + 1))}. ${ahead(d.k, d.level)}</p>` : ''}<button type="button" class="go" id="g-ok">Continue</button></div>`; e.append(v); v.querySelector<HTMLElement>('#g-ok')!.onclick = () => { play.tap(); close(stars); }; }, 900); },
     });
   });
 }

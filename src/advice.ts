@@ -7,7 +7,7 @@ export type Idea = Common & (
   | { k: 'fix' | 'drill' | 'explore' | 'upgrade'; plot: number }
   | { k: 'area' }
   | { k: 'build'; b: L.BuildId }
-  /** Only when the money is short: one won game pays for `then`. */
+  /** Only when the money is short: a won game pays its own prize, and brings `then` closer. */
   | { k: 'game'; missing: number; then: Idea }
 );
 export function keyOf(i: Idea): string {
@@ -58,6 +58,8 @@ export function ideas(l: L.Land, money: number): Idea[] {
   // Do not spend on small things what a contract is waiting for, unless they are much cheaper
   const goal = later.find((i) => i.contract) ?? later[0];
   const wise = (i: Idea) => !goal?.contract || i.contract || i.k === 'claim' || i.k === 'fix' || i.k === 'drill' || i.coins < goal.coins * 0.35 || money - i.coins >= goal.coins;
-  const game: Idea[] = goal ? [{ k: 'game', missing: goal.coins - money, then: goal, coins: 0 }] : [];
-  return [...now.filter(wise), ...game, ...now.filter((i) => !wise(i))];
+  // Things to save up for: a found well that is cheaper than the goal comes first, then the goal, then the rest from cheap to expensive
+  const well = later.find((i) => i.k === 'drill' && goal && i.coins < goal.coins), first = [well, goal].filter((i): i is Idea => !!i), others = later.filter((i) => !first.includes(i)).sort((a, b) => weight(l, a) - weight(l, b)).slice(0, 4);
+  const save = (i: Idea): Idea => ({ k: 'game', missing: i.coins - money, then: i, coins: 0 });
+  return [...now.filter(wise), ...first.map(save), ...now.filter((i) => !wise(i)), ...others.map(save)];
 }

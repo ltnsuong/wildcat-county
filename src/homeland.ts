@@ -80,7 +80,7 @@ function ministry(step: number): Obj {
 function makeScene() {
   const scene = new T.Scene(), sun = new T.DirectionalLight('#fff4dc', 2.5), M = new T.Matrix4(), Q = new T.Quaternion(), UP = new T.Vector3(0, 1, 0), P = new T.Vector3(), S = new T.Vector3(); scene.background = new T.Color('#bfe3f2'); scene.fog = new T.Fog('#bfe3f2', 150, 360);
   scene.add(sun, sun.target, new T.HemisphereLight('#dff1ff', '#b99a72', 1.6)); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06; Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 260 });
-  const now = new Map<string, { key: string; o: Obj }>(), pops: { o: T.Object3D; t: number }[] = [], r = rng(77); let roads: T.Mesh | null = null, ready = false, used: { x: number; z: number }[] = [], traffic = 0, roadKey = '', ghost: { o: T.Object3D; plate: T.Mesh } | null = null, clear: { x: number; z: number } | null = null, grow = () => {}; const garden = makeGarden(scene);
+  const now = new Map<string, { key: string; o: Obj }>(), pops: { o: T.Object3D; t: number }[] = [], r = rng(77); let roads: T.Mesh | null = null, ready = false, used: { x: number; z: number }[] = [], traffic = 0, roadKey = '', ghost: { o: T.Object3D; plate: T.Mesh } | null = null, clear: { x: number; z: number; w: number } | null = null, lifted = -1, seen: N.Nation | null = null, grow = () => {}; const garden = makeGarden(scene);
   const trees: { x: number; z: number; s: number; cell: number }[] = []; let wood!: T.InstancedMesh, fleet!: T.InstancedMesh;
   function start() {
     ready = true; const g = new T.PlaneGeometry(560, 520, 70, 65).rotateX(-Math.PI / 2), p = g.attributes.position, col = new Float32Array(p.count * 3), A = new T.Color('#86c25a'), B = new T.Color('#a5cf6c'), H = new T.Color('#5d9d4e'), C = new T.Color();
@@ -91,24 +91,30 @@ function makeScene() {
     const one = leafy(new Kit(), 0, 0, 1.1).mesh(); wood = new T.InstancedMesh(one.geometry, one.material, trees.length); wood.castShadow = true; wood.frustumCulled = false; scene.add(wood);
     const car = new Kit().box(1.5, 0.7, 3.1, '#ffffff', 0, 0.65, 0).box(1.3, 0.6, 1.6, '#29404e', 0, 1.25, -0.2).box(1.2, 0.12, 1.4, '#ffffff', 0, 1.6, -0.2).box(1.7, 0.45, 0.6, '#22262c', 0, 0.3, 1).box(1.7, 0.45, 0.6, '#22262c', 0, 0.3, -1).mesh(); fleet = new T.InstancedMesh(car.geometry, car.material, 70); fleet.castShadow = true; fleet.frustumCulled = false; for (let i = 0; i < 70; i++) fleet.setColorAt(i, new T.Color(PAINT[(i * 5) % 8])); fleet.count = 0; scene.add(fleet);
   }
+  const stepOf = (n: N.Nation) => (N.toNext(n) ? [4, 10, 20, 36, 60, 100, 170].filter((x) => n.done >= x).length : 7);
+  /** A wild tree makes room for whatever stands there. */
+  const hidden = (q: { x: number; z: number; cell: number }, i: number): boolean => { const n = seen; return !n || i === lifted || !!n.gone?.includes(i) || (!!clear && Math.abs(q.x - clear.x) < clear.w && Math.abs(q.z - clear.z) < 9) || (q.cell > -2 && (N.covered(n, N.cellUnder(q.x, q.z)) || n.extras.some((e) => { const r = N.EXTRAS[e.k].r; return Math.hypot(e.x - q.x, e.z - q.z) < (r < 1 ? r + 0.6 : r + 2); }))); };
   const put = (id: string, look: string, x: number, z: number, make: () => Obj, pop: boolean) => { const key = `${look}@${x},${z}`; const c = now.get(id); if (c?.key === key) return; if (c) { c.o.removeFromParent(); c.o.traverse((m) => (m as T.Mesh).geometry?.dispose()); } const o = make(); o.position.set(x, 0.06, z); scene.add(o); now.set(id, { key, o }); if (pop) { pops.push({ o, t: 0 }); o.scale.y = 0.001; } };
   return {
     scene,
     /** The thing in the player's hand, with a green or red plate under it. */
     hold(o: T.Object3D | null, w = 1, d = 1) { if (ghost) { ghost.o.removeFromParent(); ghost.plate.removeFromParent(); } ghost = null; clear = null; if (!o) return; const plate = new T.Mesh(new T.BoxGeometry(w, 0.1, d), new T.MeshBasicMaterial({ color: '#2fd06a', transparent: true, opacity: 0.6 })); scene.add(o, plate); ghost = { o, plate }; },
-    holdAt(x: number, z: number, angle: number, ok: boolean, lot: boolean) { if (!ghost) return; if (lot && (clear?.x !== x || clear.z !== z)) { clear = { x, z }; grow(); } ghost.o.position.set(x, 0.3, z); ghost.o.rotation.y = angle; ghost.plate.position.set(x, 0.12, z); ghost.plate.rotation.y = angle; (ghost.plate.material as T.MeshBasicMaterial).color.set(ok ? '#2fd06a' : '#ff4a2e'); },
-    model: (b: N.HomeId, lv: number, seed: number) => model(b, lv, seed),
+    /** `w`: half the width that is cleared of trees. */
+    holdAt(x: number, z: number, angle: number, ok: boolean, w: number) { if (!ghost) return; if (w && (clear?.x !== x || clear.z !== z)) { clear = { x, z, w }; grow(); } ghost.o.position.set(x, 0.3, z); ghost.o.rotation.y = angle; ghost.plate.position.set(x, 0.12, z); ghost.plate.rotation.y = angle; (ghost.plate.material as T.MeshBasicMaterial).color.set(ok ? '#2fd06a' : '#ff4a2e'); },
+    model: (b: N.HomeId, lv: number, seed: number) => model(b, lv, seed), hall: (n: N.Nation) => ministry(stepOf(n)),
+    /** The wild tree closest to a point of the screen, or -1. */
+    wild(far: (x: number, z: number) => number, reach: number) { let best = -1; trees.forEach((q, i) => { if (q.cell < -1 || hidden(q, i)) return; const d = far(q.x, q.z); if (d < reach) { reach = d; best = i; } }); return best; }, tree: (i: number) => ({ x: trees[i].x, z: trees[i].z }), lift(i: number) { lifted = i; grow(); },
     /** `skip` and `lift`: the object or the building that is in the player's hand. */
     sync(n: N.Nation, pop: boolean, skip = -1, lift = -1) {
-      if (!ready) start(); const step = N.toNext(n) ? [4, 10, 20, 36, 60, 100, 170].filter((x) => n.done >= x).length : 7; put('ministry', String(step), 0, 0, () => ministry(step), pop && now.has('ministry'));
+      if (!ready) start(); seen = n; const hw = N.cellAt(N.hallOf(n)), ht = n.hall?.turn ?? 0; put('ministry', `${stepOf(n)},${ht}`, hw.x, hw.z, () => { const o = ministry(stepOf(n)); o.rotation.y = (ht * Math.PI) / 2; return o; }, pop && now.has('ministry')); now.get('ministry')!.o.visible = lift !== N.HALL;
       n.lots.forEach((l, k) => { const w = N.placeOf(n, k); put(`lot${k}`, `${l.b}${l.lv},${l.turn ?? 0}`, w.x, w.z, () => { const o = model(l.b, l.lv, k * 3 + 1); o.rotation.y = ((l.turn ?? 0) * Math.PI) / 2; return o; }, pop); now.get(`lot${k}`)!.o.visible = k !== lift; }); garden(n.extras, skip);
-      const cells = n.lots.flatMap((l) => (l.at ? [l.at] : [])), port = cells.length < n.lots.length, mark = cells.map((c) => `${c.i},${c.j}`).join(' '), taken = new Set(cells.map((c) => N.CELLS.findIndex((q) => q.i === c.i && q.j === c.j))); if (roadKey !== mark || !roads) {
+      const cells = n.lots.flatMap((l) => (l.at ? [l.at] : [])), mark = [N.hallOf(n), ...cells].map((c) => `${c.i},${c.j}`).join(' '); if (roadKey !== mark || !roads) {
         roadKey = mark;
-        used = [{ x: 0, z: 0 }, ...cells.map(N.cellAt)]; roads?.removeFromParent(); roads?.geometry.dispose(); const k = new Kit(), X = N.PITCH.x, Z = N.PITCH.z;
+        used = [hw, ...cells.map(N.cellAt)]; roads?.removeFromParent(); roads?.geometry.dispose(); const k = new Kit(), X = N.PITCH.x, Z = N.PITCH.z;
         for (const c of used) { k.box(X + 4, 0.05, 4, '#6b6f77', c.x, 0, c.z - Z / 2).box(X + 4, 0.05, 4, '#6b6f77', c.x, 0, c.z + Z / 2).box(4, 0.05, Z + 4, '#6b6f77', c.x - X / 2, 0, c.z).box(4, 0.05, Z + 4, '#6b6f77', c.x + X / 2, 0, c.z).box(X - 4, 0.08, Z - 4, '#d9d6cb', c.x, 0, c.z); for (const d of [-5, 0, 5]) k.box(2, 0.02, 0.2, '#ffffff', c.x + d, 0.035, c.z - Z / 2).box(2, 0.02, 0.2, '#ffffff', c.x + d, 0.035, c.z + Z / 2).box(0.2, 0.02, 2, '#ffffff', c.x - X / 2, 0.035, c.z + d).box(0.2, 0.02, 2, '#ffffff', c.x + X / 2, 0.035, c.z + d); }
         roads = k.mesh({ shadow: false }); scene.add(roads);
       }
-      grow = () => { trees.forEach((q, i) => { const gone = (clear && Math.abs(q.x - clear.x) < 9 && Math.abs(q.z - clear.z) < 9) || taken.has(q.cell) || (q.cell === -1 && port) || (q.cell >= 0 && n.extras.some((e) => Math.hypot(e.x - q.x, e.z - q.z) < N.EXTRAS[e.k].r + 2)), y = q.cell === -2 ? Math.min(1, Math.max(0, Math.hypot(q.x, q.z) - 160) / 70) * 8 : 0; wood.setMatrixAt(i, M.compose(P.set(q.x, y, q.z), Q.setFromAxisAngle(UP, i), S.setScalar(gone ? 0 : q.s))); }); wood.instanceMatrix.needsUpdate = true; }; grow(); traffic = N.cars(n);
+      grow = () => { trees.forEach((q, i) => { const gone = hidden(q, i), y = q.cell === -2 ? Math.min(1, Math.max(0, Math.hypot(q.x, q.z) - 160) / 70) * 8 : 0; wood.setMatrixAt(i, M.compose(P.set(q.x, y, q.z), Q.setFromAxisAngle(UP, i), S.setScalar(gone ? 0 : q.s))); }); wood.instanceMatrix.needsUpdate = true; }; grow(); traffic = N.cars(n);
     },
     tick(t: number, dt: number, calm: boolean, focus: { x: number; z: number }) {
       if (!ready) return; sun.position.set(focus.x + 46, 78, focus.z + 40); sun.target.position.set(focus.x, 0, focus.z); for (const v of now.values()) v.o.userData.tick?.(t, dt);
@@ -127,8 +133,8 @@ const CRANE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 44V8h28v
 
 export interface HomeHost {
   nation: N.Nation; money(): number; pay(n: number): void; store(): void; gain(n: number): void; screen: Screen; calm: boolean; badge(): string; rank(): string; world(): void;
-  /** One game that pays for something. True when it was won. */
-  earn(missing: number): Promise<boolean>; card(html: string): Promise<number>;
+  /** One game for its prize. True when the money is enough afterwards. `prize`: what the next game pays. */
+  earn(missing: number): Promise<boolean>; prize(): string; card(html: string): Promise<number>;
   /** Dollars per minute from the last country, and its name. */
   income(): { name: string; perMinute: number } | null;
   abroad(): void; busy(): boolean;
@@ -136,88 +142,104 @@ export interface HomeHost {
 export function makeHomeland(h: HomeHost) {
   const root = document.querySelector<HTMLElement>('#nation')!, view = makeScene(), n = h.nation, $n = (x: number) => `$${short(x)}`; let idea = 0, barKey = '', on = false;
   /** What the player holds: a new building, a building that moves, a new object or an object that moves. */
-  type Hand = { x: number; z: number; turn: number; ok: boolean; put: number } & ({ w: 'build'; plan: N.Plan } | { w: 'move'; lot: number } | { w: 'new'; k: N.ExtraId } | { w: 'shift'; k: N.ExtraId; n: number });
-  let hand: Hand | null = null, picking = false;
+  type Hand = { x: number; z: number; turn: number; ok: boolean; put: number } & ({ w: 'build'; plan: N.Plan } | { w: 'move'; lot: number } | { w: 'hall' } | { w: 'wild'; k: 'tree'; tree: number } | { w: 'new'; k: N.ExtraId } | { w: 'shift'; k: N.ExtraId; n: number });
+  /** The camera moves back while a building is in the hand, so that free places come into view. */
+  let back = 1;
+  let hand: Hand | null = null, picking = false, spots: ReturnType<typeof places> | null = null;
   root.innerHTML = `<div class="pins"></div><header><button class="walk lv" data-do="level"></button><span class="chip" id="n-people">${PEOPLE}<b></b></span><span class="chip" id="n-coins">${COIN}<b></b></span><b class="where"></b></header>${side([['world', GLOBE, 'World'], ['decor', ICON.tree, 'Place']])}<p class="b-tip" role="status"></p><footer><div class="stores"></div><div class="nowbar"></div></footer>`;
-  const reach = () => Math.min(N.RINGS, 1 + Math.max(0, ...n.lots.map((l) => (l.at ? Math.max(Math.abs(l.at.i), Math.abs(l.at.j)) : 0))));
-  const b = makeBoard(root, { screen: h.screen, calm: h.calm, origin: { x: 0, z: 0 }, dist: () => (innerWidth < innerHeight ? 66 : 54), clamp(g) { const m = reach() * 20 + 6; g.x = Math.min(m, Math.max(-m, g.x)); g.z = Math.min(m + 12, Math.max(-m, g.z)); }, click: (k, id) => { if (!h.busy()) act(k, id); },
+  const reach = () => Math.min(N.RINGS, 1 + Math.max(0, ...[N.hallOf(n), n.port, ...n.lots.map((l) => l.at)].map((c) => (c ? Math.max(Math.abs(c.i), Math.abs(c.j)) : 0))));
+  const b = makeBoard(root, { screen: h.screen, calm: h.calm, origin: { x: 0, z: 0 }, dist: () => (innerWidth < innerHeight ? 66 : 54) * back, clamp(g) { const m = reach() * 20 + 6; g.x = Math.min(m, Math.max(-m, g.x)); g.z = Math.min(m + 12, Math.max(-m, g.z)); }, click: (k, id) => { if (!h.busy()) act(k, id); },
     ground(x, y) { if (h.busy()) return; if (hand) { const w = under(x, y); aim(w.x, w.z); return; } if (picking) { picking = false; barKey = ''; return; }
       let own = -1, e0 = 26; n.extras.forEach((e, k) => { const s = h.screen(e.x, 1.2, e.z), g = s.ok ? Math.hypot(s.x - x, s.y - y) : 999; if (g < e0) { e0 = g; own = k; } }); if (own >= 0) { const e = n.extras[own]; play.tap(); take({ w: 'shift', n: own, ...e, ok: true, put: 0 }); return; }
-      let best = -1, d = 48; n.lots.forEach((_, k) => { const w = N.placeOf(n, k), s = h.screen(w.x, 2, w.z), e = s.ok ? Math.hypot(s.x - x, s.y - y) : 999; if (e < d) { d = e; best = k; } }); if (best >= 0) void sheet(best); } }), { q, tip } = b;
-  const list = () => N.plans(n), plan = () => { const l = list(); return l[idea % l.length]; }, where = (p: N.Plan) => (p.lot < n.lots.length ? N.placeOf(n, p.lot) : p.b === 'airport' ? N.AIRPORT : N.cellAt(N.nextCell(n) ?? N.CELLS[0]));
+      let best = -1, d = 48; n.lots.forEach((_, k) => { const w = N.placeOf(n, k), s = h.screen(w.x, 2, w.z), e = s.ok ? Math.hypot(s.x - x, s.y - y) : 999; if (e < d) { d = e; best = k; } }); const c = N.cellAt(N.hallOf(n)), s = h.screen(c.x, 2, c.z); if (s.ok && Math.hypot(s.x - x, s.y - y) < d) { void hall(); return; } if (best >= 0) { void sheet(best); return; }
+      const i = view.wild((X, Z) => { const q = h.screen(X, 1.5, Z); return q.ok ? Math.hypot(q.x - x, q.y - y) : 999; }, 24); if (i >= 0) { play.tap(); take({ w: 'wild', k: 'tree', tree: i, ...view.tree(i), turn: 0, ok: true, put: 0 }); } } }), { q, tip } = b;
+  const list = () => N.plans(n), plan = () => { const l = list(); return l[idea % l.length]; }, where = (p: N.Plan) => (p.lot < n.lots.length ? N.placeOf(n, p.lot) : p.b === 'airport' ? N.portAt(N.nextPort(n)) : N.cellAt(N.nextCell(n) ?? N.CELLS[0]));
   /** The point on the ground under a point of the screen: a few steps of Newton's method. */
   function under(x: number, y: number) {
     let X = b.at.x, Z = b.at.z;
     for (let i = 0; i < 12; i++) { const p = h.screen(X, 0, Z), a = h.screen(X + 1, 0, Z), c = h.screen(X, 0, Z + 1), ax = a.x - p.x, ay = a.y - p.y, cx = c.x - p.x, cy = c.y - p.y, d = ax * cy - cx * ay; if (Math.abs(d) < 1e-6) break; const dx = x - p.x, dy = y - p.y, u = (dx * cy - cx * dy) / d, v = (ax * dy - dx * ay) / d, s = Math.min(1, 25 / Math.max(1, Math.hypot(u, v))); X += u * s; Z += v * s; }
     return { x: X, z: Z };
   }
-  const isLot = (a: Hand): a is Hand & ({ w: 'build' } | { w: 'move' }) => a.w === 'build' || a.w === 'move', skipLot = () => (hand?.w === 'move' ? hand.lot : -1), skipOne = () => (hand?.w === 'shift' ? hand.n : -1);
+  const isLot = (a: Hand): a is Hand & ({ w: 'build' } | { w: 'move' } | { w: 'hall' }) => a.w === 'build' || a.w === 'move' || a.w === 'hall', skipLot = () => (hand?.w === 'move' ? hand.lot : hand?.w === 'hall' ? N.HALL : -1), skipOne = () => (hand?.w === 'shift' ? hand.n : -1);
+  /** The airport is four blocks long and can only be turned around. */
+  const long = (a: Hand) => (a.w === 'build' ? a.plan.b : a.w === 'move' ? n.lots[a.lot].b : '') === 'airport', half = (a: Hand) => (!isLot(a) ? 0 : long(a) ? 40 : 9);
+  /** All places where the thing in the hand could stand, with the one it has now. */
+  const places = (a: Hand) => { const skip = skipLot(), own = (c: N.Cell) => (a.w === 'move' && N.lotOn(n, c) === a.lot) || (a.w === 'hall' && c.i === N.hallOf(n).i && c.j === N.hallOf(n).j); return long(a) ? N.ALL.filter((c) => N.freePort(n, c)).map((c) => ({ c, ...N.portAt(c) })) : N.ALL.filter((c) => N.freeCell(n, c, skip) || own(c)).map((c) => ({ c, ...N.cellAt(c) })); };
   const angle = (a: Hand) => (a.turn * Math.PI) / (isLot(a) ? 2 : 4);
   function take(a: Hand) {
-    hand = a; picking = false; barKey = ''; const o = a.w === 'build' ? view.model(a.plan.b, 1, n.lots.length * 3 + 1) : a.w === 'move' ? view.model(n.lots[a.lot].b, n.lots[a.lot].lv, a.lot * 3 + 1) : thing(a.k), r = isLot(a) ? 0 : N.EXTRAS[a.k].r * 2;
-    view.hold(o, r || 16, r || 15); view.sync(n, false, skipOne(), skipLot()); aim(a.x, a.z, true);
+    hand = a; spots = null; picking = false; barKey = ''; const o = a.w === 'build' ? view.model(a.plan.b, 1, n.lots.length * 3 + 1) : a.w === 'move' ? view.model(n.lots[a.lot].b, n.lots[a.lot].lv, a.lot * 3 + 1) : a.w === 'hall' ? view.hall(n) : thing(a.k), r = isLot(a) ? 0 : N.EXTRAS[a.k].r * 2;
+    view.hold(o, r || (long(a) ? 76 : 16), r || 15); view.lift(a.w === 'wild' ? a.tree : -1); view.sync(n, false, skipOne(), skipLot()); aim(a.x, a.z, true); if (!isLot(a)) return;
+    const free = (spots = places(a)).filter((q) => q.x !== a.x || q.z !== a.z).sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[0]; if (free) b.look((a.x + free.x) / 2, (a.z + free.z) / 2 + 10);
   }
   /** Moves the thing in the hand to a free place close to this point. */
   function aim(x: number, z: number, quiet = false) {
     const a = hand; if (!a) return; let to: { x: number; z: number } | null;
-    if (isLot(a)) { const skip = skipLot(), list = N.CELLS.filter((c) => N.freeCell(n, c, skip) || (a.w === 'move' && N.lotOn(n, c) === a.lot)).map(N.cellAt).map((q) => ({ ...q, d: Math.hypot(q.x - x, q.z - z) })).sort((p, q) => p.d - q.d); to = list[0] && (quiet || list[0].d < 17) ? list[0] : null; }
+    if (isLot(a)) { const list = places(a).map((q) => ({ ...q, d: Math.hypot(q.x - x, q.z - z) })).sort((p, q) => p.d - q.d); to = list[0] && (quiet || list[0].d < 17) ? list[0] : null; }
     else to = N.closest(n, a.k, x, z, skipOne());
-    if (to) { a.x = to.x; a.z = to.z; a.ok = true; if (!quiet) play.swap(); } else { a.ok = quiet ? false : a.ok; if (!quiet) { play.no(); tip(isLot(a) ? 'A building needs a free block beside the town. Tap a green plus.' : 'No room there. Keep roads and buildings clear.'); } }
-    view.holdAt(a.x, a.z, angle(a), a.ok, isLot(a)); barKey = '';
+    if (to) { a.x = to.x; a.z = to.z; a.ok = true; if (!quiet) play.swap(); } else { a.ok = quiet ? false : a.ok; if (!quiet) { play.no(); tip(long(a) ? 'The airport needs four free blocks in a row. Tap a green plus.' : isLot(a) ? 'A building needs a free block beside the town. Tap a green plus.' : 'No room there. Keep roads and buildings clear.'); } }
+    view.holdAt(a.x, a.z, angle(a), a.ok, half(a)); barKey = '';
   }
-  function release() { hand = null; picking = false; barKey = ''; view.hold(null); view.sync(n, false); }
+  function release() { hand = null; picking = false; barKey = ''; view.hold(null); view.lift(-1); view.sync(n, false); }
   const startExtra = (k: N.ExtraId) => { const c = { x: b.at.x, z: b.at.z }; let to: { x: number; z: number } | null = null; for (let d = 0; d < 90 && !to; d += 6) for (let i = 0; i < 12 && !to; i++) to = N.closest(n, k, c.x + Math.cos(i * 0.524) * d, c.z + Math.sin(i * 0.524) * d); if (!to) { tip('There is no free ground left for this.'); return; } if (Math.hypot(to.x - c.x, to.z - c.z) > 14) b.look(to.x, to.z + 6); take({ w: 'new', k, ...to, turn: 0, ok: true, put: 0 }); };
   async function putDown() {
     const a = hand; if (!a) return; if (!a.ok) { play.no(); tip('Choose a green place first.'); return; }
-    if (a.w === 'build') { const miss = a.plan.coins - h.money(); if (miss > 0 && !(await h.earn(miss))) return; const c = N.cellUnder(a.x, a.z); release(); construct(a.plan, c, a.turn); return; }
-    if (a.w === 'move') { Object.assign(n.lots[a.lot], { at: N.cellUnder(a.x, a.z), turn: a.turn }); hand = null; barKey = ''; view.hold(null); view.sync(n, true); play.build(); h.store(); tip('Moved. The roads follow.'); return; }
+    if (a.w === 'build') { const miss = a.plan.coins - h.money(); if (miss > 0 && !(await h.earn(miss))) return; const c = (long(a) ? N.portUnder : N.cellUnder)(a.x, a.z); release(); construct(a.plan, c, a.turn); return; }
+    if (a.w === 'move' || a.w === 'hall') { if (a.w === 'hall') n.hall = { ...N.cellUnder(a.x, a.z), turn: a.turn }; else if (long(a)) { n.port = N.portUnder(a.x, a.z); n.lots[a.lot].turn = a.turn; } else Object.assign(n.lots[a.lot], { at: N.cellUnder(a.x, a.z), turn: a.turn }); hand = null; barKey = ''; view.hold(null); view.sync(n, true); play.build(); h.store(); tip('Moved. The roads follow.'); return; }
     if (a.w === 'shift') { Object.assign(n.extras[a.n], { x: a.x, z: a.z, turn: a.turn }); release(); play.pop(2); h.store(); return; }
+    // A wild tree becomes one of the player's own objects, for nothing
+    if (a.w === 'wild') { if (n.extras.length >= N.MOST) { tip('Your country is full of objects. Remove one first.'); return; } (n.gone ??= []).push(a.tree); n.extras.push({ k: 'tree', x: a.x, z: a.z, turn: a.turn }); release(); play.pop(2); h.store(); return; }
     if (n.extras.length >= N.MOST) { tip('Your country is full of objects. Remove one first.'); return; }
     const c = N.extraPrice(n, a.k), miss = c - h.money(); if (miss > 0 && !(await h.earn(miss))) return;
     h.pay(c); n.extras.push({ k: a.k, x: a.x, z: a.z, turn: a.turn }); play.build(); h.store(); view.sync(n, false); b.bump(q('#n-coins')); a.put++;
     // The next one waits beside it
-    const to = N.closest(n, a.k, a.x + N.EXTRAS[a.k].r * 2, a.z); if (to) { a.x = to.x; a.z = to.z; } a.ok = !!to; view.holdAt(a.x, a.z, angle(a), a.ok, isLot(a)); barKey = ''; tip(`${N.EXTRAS[a.k].name} placed. Tap the map for another one, or press Done.`);
+    const to = N.closest(n, a.k, a.x + N.EXTRAS[a.k].r * 2, a.z); if (to) { a.x = to.x; a.z = to.z; } a.ok = !!to; view.holdAt(a.x, a.z, angle(a), a.ok, half(a)); barKey = ''; tip(`${N.EXTRAS[a.k].name} placed. Tap the map for another one, or press Done.`);
   }
   function construct(p: N.Plan, at?: N.Cell, turn = 0) {
-    const w = at ? N.cellAt(at) : where(p), was = N.rankOf(n); h.pay(p.coins); N.build(n, p, at, turn); h.gain(20); idea = 0; b.look(w.x, w.z + 6); view.sync(n, true); play.build(); b.bump(q('#n-people')); h.store(); const is = N.rankOf(n);
+    const w = at ? (p.b === 'airport' ? N.portAt(at) : N.cellAt(at)) : where(p), was = N.rankOf(n); h.pay(p.coins); N.build(n, p, at, turn); h.gain(20); idea = 0; b.look(w.x, w.z + 6); view.sync(n, true); play.build(); b.bump(q('#n-people')); h.store(); const is = N.rankOf(n);
     if (is !== was) { play.win(); void h.card(`<div class="card"><p class="medal">${N.people(n) > 9999 ? short(N.people(n)) : N.people(n)}</p><h2>${is}!</h2><p>Your country has grown. ${N.people(n).toLocaleString('en-US')} people live and work here now.</p><p>Clients abroad pay you ${Math.round((N.bonus(n) - 1) * 100)}% more, because your country has a good name.</p><button class="go" data-v="1">Keep building</button></div>`); } else tip(`${N.HOMES[p.b].name}${p.lv > 1 ? `, level ${p.lv}` : ''}: ${N.HOMES[p.b].why.toLowerCase()}.`);
   }
   async function make(p: N.Plan) {
-    // The player chooses where a new building stands; the airport needs its long field
-    if (p.lot >= n.lots.length && p.b !== 'airport' && p.coins <= h.money()) { const w = where(p); b.look(w.x, w.z + 8); take({ w: 'build', plan: p, ...w, turn: 0, ok: true, put: 0 }); return; }
-    const miss = p.coins - h.money(); if (miss > 0 && !(await h.earn(miss))) return; construct(p); }
+    const miss = p.coins - h.money(); if (miss > 0 && !(await h.earn(miss))) return;
+    // The player chooses where a new building stands, also after a game has paid for it
+    if (p.lot < n.lots.length) { construct(p); return; }
+    const w = where(p); b.look(w.x, w.z + 8); take({ w: 'build', plan: p, ...w, turn: 0, ok: true, put: 0 });
+  }
+  async function hall() {
+    const c = N.cellAt(N.hallOf(n)), t = N.toNext(n); b.look(c.x, c.z + 8);
+    if (await h.card(`<div class="card"><header class="end"><button class="x" data-v="0" aria-label="Close">×</button></header><div class="bigico">${HOUSE}</div><h2>${N.rankOf(n)}</h2><p>${N.people(n).toLocaleString('en-US')} people live and work in your country. ${t ? `${t.left} more ${t.left === 1 ? 'project' : 'projects'} to become a ${t.name.toLowerCase()}.` : 'It is known all over the world.'}</p><button class="go plain" data-v="2">Move the ministry</button></div>`)) take({ w: 'hall', ...c, turn: n.hall?.turn ?? 0, ok: true, put: 0 });
+  }
   async function sheet(k: number) {
     const l = n.lots[k], c = N.price(n, l.b), miss = c - h.money(), w = N.placeOf(n, k); b.look(w.x, w.z + 8);
-    const v = await h.card(`<div class="card"><header class="end"><button class="x" data-v="0" aria-label="Close">×</button></header><div class="bigico">${CRANE}</div><h2>${N.HOMES[l.b].name}, level ${l.lv}</h2><p>${N.HOMES[l.b].why}. A larger building brings ${N.HOMES[l.b].people} more people.</p><button class="go" data-v="1">${miss > 0 ? 'Play a game to pay for it' : `Upgrade for ${$n(c)}`}</button>${miss > 0 ? `<p class="short">You need ${$n(about(miss))} more.</p>` : ''}${l.at ? '<button class="go plain" data-v="2">Move it</button>' : ''}</div>`);
+    const v = await h.card(`<div class="card"><header class="end"><button class="x" data-v="0" aria-label="Close">×</button></header><div class="bigico">${CRANE}</div><h2>${N.HOMES[l.b].name}, level ${l.lv}</h2><p>${N.HOMES[l.b].why}. A larger building brings ${N.HOMES[l.b].people} more people.</p><button class="go" data-v="1">${miss > 0 ? `Play and win ${h.prize()}` : `Upgrade for ${$n(c)}`}</button>${miss > 0 ? `<p class="short">You need ${$n(about(miss))} more.</p>` : ''}<button class="go plain" data-v="2">Move it</button></div>`);
     if (v === 2) take({ w: 'move', lot: k, ...w, turn: l.turn ?? 0, ok: true, put: 0 }); else if (v) await make({ b: l.b, lot: k, lv: l.lv + 1, coins: c });
   }
   function act(k: string, id: string) {
-    if (k === 'cell') { const [i, j] = id.split(',').map(Number), w = N.cellAt({ i, j }); aim(w.x, w.z); return; } play.tap(); if (k === 'site') { void make(plan()); return; } if (k === 'hall') { const t = N.toNext(n); tip(`${N.rankOf(n)}, ${N.people(n).toLocaleString('en-US')} people. ${t ? `${t.left} more ${t.left === 1 ? 'project' : 'projects'} to become a ${t.name.toLowerCase()}.` : 'Known all over the world.'}`); return; }
-    if (id === 'put') { void putDown(); return; } if (id === 'done') { release(); return; } if (id === 'turn') { if (hand) { hand.turn = (hand.turn + 1) % (isLot(hand) ? 4 : 8); view.holdAt(hand.x, hand.z, angle(hand), hand.ok, isLot(hand)); } return; }
-    if (id === 'drop') { if (hand?.w === 'shift') { n.extras.splice(hand.n, 1); release(); h.store(); tip('Removed.'); } return; } if (id === 'decor') { const was = picking; release(); picking = !was; return; } if (id.startsWith('pick-')) { startExtra(id.slice(5) as N.ExtraId); return; }
+    if (k === 'cell') { const [i, j] = id.split(',').map(Number), w = (hand && long(hand) ? N.portAt : N.cellAt)({ i, j }); aim(w.x, w.z); return; } play.tap(); if (k === 'site') { void make(plan()); return; } if (k === 'hall') { void hall(); return; }
+    if (id === 'put') { void putDown(); return; } if (id === 'done') { release(); return; } if (id === 'turn') { if (hand) { hand.turn = (hand.turn + (long(hand) ? 2 : 1)) % (isLot(hand) ? 4 : 8); view.holdAt(hand.x, hand.z, angle(hand), hand.ok, half(hand)); } return; }
+    if (id === 'drop') { if (hand?.w === 'shift') n.extras.splice(hand.n, 1); else if (hand?.w === 'wild') (n.gone ??= []).push(hand.tree); else return; release(); h.store(); tip('Removed.'); return; } if (id === 'decor') { const was = picking; release(); picking = !was; return; } if (id.startsWith('pick-')) { startExtra(id.slice(5) as N.ExtraId); return; }
     if (hand || picking) release();
     if (id === 'build') void make(plan()); else if (id === 'other') { idea++; const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'show') { const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'abroad') h.abroad(); else if (id === 'world') h.world(); else if (id === 'level') tip(h.rank());
   }
   return {
-    scene: view.scene, tip, get on() { return on; }, get view() { return b.view; },
+    scene: view.scene, tip, /** Something is in the player's hand. */ get holding() { return !!hand || picking; }, get on() { return on; }, get view() { return b.view; },
     show(v: boolean) { if (v) { view.sync(n, false); barKey = ''; if (!on) { idea = 0; const w = where(plan()); b.look(w.x * 0.5, w.z * 0.5 + 5, true); } } if (!v && on) release(); on = v; b.show(v); },
     hide(v: boolean) { b.show(!v); },
     tick(t: number, dt: number) { view.tick(t, dt, h.calm, b.at); },
     draw(dt: number) {
-      if (!b.on) return; b.begin(dt); b.text([['#n-coins b', $n(h.money())], ['#n-people b', short(N.people(n))], ['.lv', h.badge()], ['.where', N.rankOf(n)]]);
+      if (!b.on) return; const far = hand && isLot(hand) ? (innerWidth < innerHeight ? 1.75 : 1.4) : 1; back = h.calm ? far : back + (far - back) * Math.min(1, dt * 5); b.begin(dt); b.text([['#n-coins b', $n(h.money())], ['#n-people b', short(N.people(n))], ['.lv', h.badge()], ['.where', N.rankOf(n)]]);
       if (hand || picking) {
-        const a = hand; if (a && isLot(a)) for (const c of N.CELLS) if (N.freeCell(n, c, skipLot())) { const w = N.cellAt(c); if (w.x !== a.x || w.z !== a.z) b.pin(`cell:${c.i},${c.j}`, 'spot plus', '<b>+</b>', 'Put it here', w.x, 0.5, w.z); } b.end();
-        const cost = !a ? 0 : a.w === 'build' ? a.plan.coins : a.w === 'new' ? N.extraPrice(n, a.k) : 0, short1 = cost > h.money(), key = a ? ['hand', a.w, a.w === 'new' || a.w === 'shift' ? a.k : '', a.ok, a.put, short1, cost].join('|') : `pick|${n.done}`;
-        if (key !== barKey) { barKey = key; const name = !a ? '' : a.w === 'build' ? N.HOMES[a.plan.b].name : a.w === 'move' ? N.HOMES[n.lots[a.lot].b].name : N.EXTRAS[a.k].name;
-          q('.nowbar').innerHTML = a ? `<div class="now hand"><div class="art">${isLot(a) ? CRANE : ICON[a.k]}</div><div><b>${name}</b><p>${isLot(a) ? 'Tap a green plus to choose the place.' : 'Tap the map to choose the place.'}</p></div><div class="row"><button class="go plain" data-do="turn">Turn</button>${a.w === 'shift' ? '<button class="go plain" data-do="drop">Remove</button>' : ''}<button class="go plain" data-do="done">${a.put ? 'Done' : 'Cancel'}</button><button class="go" data-do="put"${a.ok ? '' : ' disabled'}>${short1 ? 'Play to pay' : a.w === 'build' ? `Build ${$n(cost)}` : a.w === 'new' ? `Place ${$n(cost)}` : 'Put here'}</button></div></div>`
+        const a = hand; if (a && isLot(a)) for (const w of (spots ??= places(a))) if (w.x !== a.x || w.z !== a.z) b.pin(`cell:${w.c.i},${w.c.j}`, 'spot plus', '<b>+</b>', 'Put it here', w.x, 0.5, w.z); b.end();
+        const cost = !a ? 0 : a.w === 'build' ? a.plan.coins : a.w === 'new' ? N.extraPrice(n, a.k) : 0, short1 = cost > h.money(), key = a ? ['hand', a.w, isLot(a) ? '' : a.k, a.ok, a.put, short1, cost].join('|') : `pick|${n.done}`;
+        if (key !== barKey) { barKey = key; const name = !a ? '' : a.w === 'build' ? N.HOMES[a.plan.b].name : a.w === 'move' ? N.HOMES[n.lots[a.lot].b].name : a.w === 'hall' ? 'Ministry' : N.EXTRAS[a.k].name;
+          q('.nowbar').innerHTML = a ? `<div class="now hand"><div class="art">${isLot(a) ? CRANE : ICON[a.k]}</div><div><b>${name}</b><p>${isLot(a) ? 'Tap a green plus to choose the place.' : 'Tap the map to choose the place.'}</p></div><div class="row"><button class="go plain" data-do="turn">Turn</button>${a.w === 'shift' || a.w === 'wild' ? '<button class="go plain" data-do="drop">Remove</button>' : ''}<button class="go plain" data-do="done">${a.put ? 'Done' : 'Cancel'}</button><button class="go" data-do="put"${a.ok ? '' : ' disabled'}>${short1 ? `Play for ${h.prize()}` : a.w === 'build' ? `Build ${$n(cost)}` : a.w === 'new' ? `Place ${$n(cost)}` : 'Put here'}</button></div></div>`
             : `<div class="now picker"><header><b>What do you want to place?</b><button class="x" data-do="decor" aria-label="Close">×</button></header><div class="strip">${N.EXTRA_IDS.map((k) => `<button data-do="pick-${k}">${ICON[k]}<b>${N.EXTRAS[k].name}</b><span>${$n(N.extraPrice(n, k))}</span></button>`).join('')}</div></div>`; }
         b.hint(''); return;
       }
       const p = plan(), w = where(p), miss = p.coins - h.money(), up = p.lot < n.lots.length, name = N.HOMES[p.b].name;
-      b.pin('site:x', up ? 'up can here' : 'spot new here', up ? `${ARROW}<b>${p.lv}</b>` : `${CRANE}<b>${name}</b>`, `${name}, ${up ? 'upgrade' : 'build'}`, w.x, up ? 0.5 : 1, w.z + (up ? 5 : 0)); b.pin('hall:x', 'up', `<b>${N.rankOf(n)}</b>`, 'About your country', 0, 0.5, 7); b.end();
-      const key = [p.b, p.lot, p.lv, miss > 0 && about(miss)].join('|');
+      b.pin('site:x', up ? 'up can here' : 'spot new here', up ? `${ARROW}<b>${p.lv}</b>` : `${CRANE}<b>${name}</b>`, `${name}, ${up ? 'upgrade' : 'build'}`, w.x, up ? 0.5 : 1, w.z + (up ? 5 : 0)); b.pin('hall:x', 'up', `<b>${N.rankOf(n)}</b>`, 'About your country', N.cellAt(N.hallOf(n)).x, 0.5, N.cellAt(N.hallOf(n)).z + 7); b.end();
+      const key = [p.b, p.lot, p.lv, miss > 0 && about(miss) + h.prize()].join('|');
       if (key !== barKey) { const fresh = !barKey.startsWith([p.b, p.lot, p.lv].join('|')); barKey = key; const title = up ? `${name}, level ${p.lv}` : `Build: ${name.toLowerCase()}`;
-        q('.nowbar').innerHTML = `<div class="now idea"><button class="art" data-do="show" aria-label="Show the place">${miss > 0 ? PLAY : CRANE}</button><div><b>${title}</b><p>${miss > 0 ? `You need ${$n(about(miss))} more. Win a quick game and it is paid.` : `${N.HOMES[p.b].why}.`}</p></div><button class="go" data-do="build">${miss > 0 ? 'Play' : `${up ? 'Upgrade' : 'Build'}<br>${$n(p.coins)}`}</button></div><button class="go plain other" data-do="${miss > 0 ? 'abroad' : 'other'}">${miss > 0 ? 'Earn<br>abroad' : 'Other<br>idea'}</button>`; if (fresh) b.bump(q('.idea .art')); }
+        q('.nowbar').innerHTML = `<div class="now idea"><button class="art" data-do="show" aria-label="Show the place">${miss > 0 ? PLAY : CRANE}</button><div><b>${title}</b><p>${miss > 0 ? `You need ${$n(about(miss))} more. A quick game pays up to ${h.prize()}.` : `${N.HOMES[p.b].why}.`}</p></div><button class="go" data-do="build">${miss > 0 ? `Play<br>${h.prize()}` : `${up ? 'Upgrade' : 'Build'}<br>${$n(p.coins)}`}</button></div><button class="go plain other" data-do="${miss > 0 ? 'abroad' : 'other'}">${miss > 0 ? 'Earn<br>abroad' : 'Other<br>idea'}</button>`; if (fresh) b.bump(q('.idea .art')); }
       const i = h.income(); b.hint(!n.done ? 'This is your own country. The money you earn abroad builds it.' : miss > 0 && i ? `${i.name} sends you ${$n(i.perMinute)} a minute.` : '');
     },
   };

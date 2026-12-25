@@ -55,3 +55,20 @@ it('objects never stand on roads, in buildings or in each other, and the town bu
   const before = JSON.stringify(n.extras); for (let k = 0; k < 60; k++) N.build(n, N.plans(n)[0]); expect(JSON.stringify(n.extras)).toBe(before); n.extras.forEach((e, k) => expect(N.fits(n, e.k, e.x, e.z, k)).toBe(true));
 });
 it('small things fit beside a building', () => { const n = grow(3), w = N.placeOf(n, 0); expect(put(n, 'lamp', w.x + 7, w.z)).toBeTruthy(); expect(put(n, 'tree', w.x - 7, w.z + 3)).toBeTruthy(); expect(N.fits(n, 'pond', w.x, w.z)).toBe(false); });
+it('the ministry and the airport can move, also far away, and nothing ever overlaps', () => {
+  let s = 9; const r = () => (s = (s * 16807) % 2147483647) / 2147483647, any = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
+  for (const size of [1, 10, 30]) {
+    const n = grow(size);
+    for (let k = 0; k < 60; k++) {
+      const lot = n.lots.findIndex((l) => l.b === 'airport');
+      if (k % 3 === 0) { const c = any(N.ALL.filter((q) => N.freeCell(n, q, N.HALL))); if (c) n.hall = { ...c, turn: 1 }; }
+      else if (k % 3 === 1 && lot >= 0) { const c = any(N.ALL.filter((q) => N.freePort(n, q))); if (c) n.port = c; }
+      else { const q = Math.floor(r() * n.lots.length), c = any(N.ALL.filter((x) => N.freeCell(n, x, q))); if (c && n.lots[q].at) n.lots[q].at = c; }
+      if (k % 7 === 0) put(n, 'tree', (r() - 0.5) * 180, (r() - 0.5) * 180);
+      const used = [N.hallOf(n), ...n.lots.flatMap((l) => (l.at ? [l.at] : [])), ...(lot >= 0 ? [0, 1, 2, 3].map((d) => ({ i: N.portOf(n).i + d, j: N.portOf(n).j })) : [])].map((c) => `${c.i},${c.j}`);
+      expect(new Set(used).size).toBe(used.length); used.forEach((u) => u.split(',').forEach((v) => expect(Math.abs(+v)).toBeLessThanOrEqual(N.RINGS)));
+      n.extras.forEach((e, q) => expect(N.fits(n, e.k, e.x, e.z, q)).toBe(true));
+    }
+    const again = N.settle(JSON.parse(JSON.stringify(n))); expect(N.placeOf(again, 0)).toEqual(N.placeOf(n, 0)); for (let k = 0; k < 40; k++) N.build(n, N.plans(n)[0]);
+  }
+});
