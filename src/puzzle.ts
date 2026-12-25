@@ -6,7 +6,7 @@ const svg = (body: string) => `<svg viewBox="0 0 100 100" aria-hidden="true">${b
 const art = (p: { t: number; s: string }) => svg(p.t < 0 ? SHOT_ART : `<g ${p.s ? 'opacity=".9"' : ''}>${PIECE_ART[p.t]}</g>${SPECIAL_ART[p.s]}`);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export interface Result { stars: number; coins: number }
-export interface Purse { coins(): number; pay(n: number): void }
+export interface Purse { coins(): number; pay(n: number): void; extra: number }
 const EXTRA = 200, BLAST = 120;
 const TIPS: Record<number, string> = { 1: 'Slide a piece to a neighbour to line up three of the same.', 2: 'Four in a line makes a drill. It clears a whole row or column.', 3: 'Match on top of the rock to break it.', 4: 'Five in a line makes a seismic shot. An L or T shape makes dynamite.' };
 
@@ -14,7 +14,7 @@ const TIPS: Record<number, string> = { 1: 'Slide a piece to a neighbour to line 
 export function openPuzzle(n: number, purse: Purse, calm: boolean, seed = Math.floor(Math.random() * 1e9)): Promise<Result | null> {
   return new Promise((resolve) => {
     const l: Level = level(n), b = new Board(seed, l.rock), left = l.goals.map((g) => g.need), box = $('#board'), els = new Map<number, HTMLElement>(), hasRock = b.rockLeft > 0, speed = calm ? 0.45 : 1;
-    let moves = l.moves, busy = false, blast = false, start: { i: number; x: number; y: number } | null = null, picked = -1, over = false, hint = 0, bought = 0;
+    let moves = l.moves + purse.extra, busy = false, blast = false, start: { i: number; x: number; y: number } | null = null, picked = -1, over = false, hint = 0, bought = 0;
     $('#puzzle').hidden = false; $('#level-no').textContent = `Level ${n}`; box.replaceChildren(); $('#sheet').hidden = true; $('#blast span').textContent = `$${BLAST}`;
     const cells = Array.from({ length: W * H }, (_, i) => { const c = document.createElement('i'); c.className = 'cell'; c.style.cssText = `--x:${i % W};--y:${Math.floor(i / W)}`; box.append(c); return c; });
     const rock = () => cells.forEach((c, i) => { c.dataset.rock = String(b.rock[i]); });
@@ -61,7 +61,7 @@ export function openPuzzle(n: number, purse: Purse, calm: boolean, seed = Math.f
     window.onpointerup = window.onpointercancel = () => { start = null; };
     const setBlast = (v: boolean) => { blast = v; $('#blast').setAttribute('aria-pressed', String(v)); tip(v ? 'Tap where the dynamite should go.' : TIPS[n] ?? ''); };
     $('#blast').onclick = () => { if (!busy && !over) setBlast(!blast); };
-    $('#p-exit').onclick = () => { if (busy) return; if (moves === l.moves) return close(null); over = true; sheet('<h2>Leave this level?</h2><p>The moves you made here are lost. Nothing else changes.</p>', [['Keep playing', () => { over = false; $('#sheet').hidden = true; nudge(); }], ['Leave', () => close(null)]]); };
+    $('#p-exit').onclick = () => { if (busy) return; if (moves === l.moves + purse.extra) return close(null); over = true; sheet('<h2>Leave this level?</h2><p>The moves you made here are lost. Nothing else changes.</p>', [['Keep playing', () => { over = false; $('#sheet').hidden = true; nudge(); }], ['Leave', () => close(null)]]); };
     function sheet(html: string, buttons: [string, () => void][]) { const s = $('#sheet'); s.innerHTML = `<div class="card">${html}<div class="btns"></div></div>`; buttons.forEach(([t, f], i) => { const q = document.createElement('button'); q.className = i ? 'go plain' : 'go'; q.textContent = t; q.onclick = () => { play.tap(); f(); }; s.querySelector('.btns')!.append(q); }); s.hidden = false; s.querySelector('button')!.focus({ preventScroll: true }); }
     function done() { over = true; clearTimeout(hint); window.onpointermove = window.onpointerup = window.onpointercancel = null; box.onpointerdown = null; $('#sheet').hidden = true; }
     function close(r: Result | null) { done(); $('#puzzle').hidden = true; resolve(r); }

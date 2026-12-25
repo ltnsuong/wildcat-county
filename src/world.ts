@@ -20,7 +20,7 @@ export const ROADS: { a: P2; b: P2; w: number; paved: boolean }[] = [
   { a: { x: -180, z: 20 }, b: { x: -231, z: 20 }, w: 8, paved: false },
   { a: { x: 200, z: 100 }, b: { x: 330, z: 100 }, w: 7, paved: false },
   // To the green valley and along it, with a gap for the bridge
-  { a: { x: 0, z: -210 }, b: { x: 0, z: VALE.z + VROAD }, w: 6, paved: false }, { a: { x: VALE.x - 95, z: VALE.z + VROAD }, b: { x: VALE.x + BRIDGE[0] - 2.5, z: VALE.z + VROAD }, w: 5, paved: false }, { a: { x: VALE.x + BRIDGE[1] + 2.5, z: VALE.z + VROAD }, b: { x: VALE.x + 90, z: VALE.z + VROAD }, w: 5, paved: false },
+  { a: { x: 0, z: -210 }, b: { x: 0, z: VALE.z + VROAD }, w: 6, paved: false }, { a: { x: 200 - 380, z: -130 }, b: { x: -211, z: -130 }, w: 7, paved: false }, { a: { x: VALE.x - 150, z: VALE.z + VROAD }, b: { x: VALE.x + BRIDGE[0] - 2.5, z: VALE.z + VROAD }, w: 5, paved: false }, { a: { x: VALE.x + BRIDGE[1] + 2.5, z: VALE.z + VROAD }, b: { x: VALE.x + 90, z: VALE.z + VROAD }, w: 5, paved: false },
 ];
 export const PLACES = {
   camp: { x: 34, z: -8, r: 45 }, pj1: { x: -146, z: -60, r: 14 }, pj2: { x: -146, z: 90, r: 14 }, pj3: { x: -60, z: 156, r: 14 }, pj4: { x: 90, z: 66, r: 14 },
@@ -37,12 +37,14 @@ const segDist = (x: number, z: number, a: P2, b: P2) => {
   return Math.hypot(x - a.x - t * dx, z - a.z - t * dz);
 };
 export const onRoad = (x: number, z: number) => ROADS.some((r) => segDist(x, z, r.a, r.b) < r.w / 2 + 0.5) || bridgeY(x - VALE.x, z - VALE.z) !== null;
+/** Building land for the airport and the LNG plant. */
+const FLAT = [{ x: -142, z: -310, hx: 66, hz: 24 }, { x: -234, z: -122, hx: 28, hz: 30 }];
 /** Distance to the nearest road, site or pipeline. The land is flat there. */
 function clearance(x: number, z: number) {
   let d = Infinity;
   for (const r of ROADS) d = Math.min(d, segDist(x, z, r.a, r.b) - r.w / 2);
   for (const p of Object.values(PLACES)) d = Math.min(d, Math.hypot(x - p.x, z - p.z) - p.r);
-  d = Math.min(d, edge(x - VALE.x, z - VALE.z));
+  d = Math.min(d, edge(x - VALE.x, z - VALE.z), ...FLAT.map((f) => Math.hypot(Math.max(0, Math.abs(x - f.x) - f.hx), Math.max(0, Math.abs(z - f.z) - f.hz)) || -8));
   return Math.min(d, segDist(x, z, { x: LINE.x, z: LINE.from }, { x: LINE.x, z: LINE.to }) - 3);
 }
 const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -81,7 +83,7 @@ export function lowDeck(x: number, z: number, reach: number): P2 | null {
 export type Box = Solid;
 /** Where the boat stops at each platform. */
 export const BERTH: Record<'delta' | 'echo', P2> = { delta: DELTA, echo: ECHO };
-export interface World { scene: T.Scene; boxes: Box[]; circles: Post[]; moving: Moving[]; pumps: Record<string, ReturnType<typeof pumpjack>>; setTime(hour: number, focus: T.Vector3, wx: Weather, t: number): number; fire: T.Group; sun: T.DirectionalLight }
+export interface World { scene: T.Scene; boxes: Box[]; circles: Post[]; decks: Deck[]; moving: Moving[]; pumps: Record<string, ReturnType<typeof pumpjack>>; setTime(hour: number, focus: T.Vector3, wx: Weather, t: number): number; fire: T.Group; sun: T.DirectionalLight }
 
 function speckle() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -239,6 +241,6 @@ export function buildWorld(): World {
     dome.position.copy(focus);
     return Math.min(1, Math.max(0, (1.9 - sun.intensity + wx.flash * 1.6) / 1.2, W.far < 200 ? 0.5 : 0));
   };
-  return { scene, boxes, circles, moving, pumps, setTime, sun, fire };
+  return { scene, boxes, circles, decks, moving, pumps, setTime, sun, fire };
 }
 export { at, SEA };

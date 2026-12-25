@@ -1,4 +1,4 @@
-// Plays with real taps and swipes. node tests/vale.cjs <start|0|1|2|3|drive> <folder> [land]
+// Plays with real taps and swipes. node tests/vale.cjs <start|0|1|2|3|4|5|drive> <folder> [land]
 const { chromium } = require('playwright'); const [mode, dir, land] = process.argv.slice(2);
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
@@ -15,16 +15,35 @@ const { chromium } = require('playwright'); const [mode, dir, land] = process.ar
     }
     await p.waitForTimeout(700); await check(); const won = (await p.textContent('#sheet h2')).includes('done'); await shot(won ? 'won' : 'lost'); await p.locator('#sheet .go', { hasText: won ? 'Continue' : 'Try again' }).tap(); return won || level();
   }
+  // Plays the small game of a step the way a person would
+  async function mini(id) {
+    const end = Date.now() + 70000, kind = await p.evaluate(() => window.__mini?.kind); await p.waitForTimeout(150); await check(); await shot('game-' + id); let k = 0;
+    const cut = await p.evaluate(() => [...document.querySelectorAll('#game .stage > *, #game .pgrid, #game .bit, #game header, #game .gnote')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.top < -1 || r.left < -1 || r.bottom > innerHeight + 1 || r.right > innerWidth + 1); }).map((e) => e.className || e.tagName)); if (cut.length) throw Error('cut off in ' + id + ': ' + cut);
+    const centre = (sel) => p.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, sel);
+    while (!(await seen('#g-ok'))) {
+      if (Date.now() > end) throw Error('game never ends: ' + kind); if (++k === 9) await shot('play-' + id);
+      if (kind === 'shots') { await p.waitForFunction(() => window.__mini.due?.() || document.querySelector('#g-ok'), null, { polling: 'raf' }); if (!(await seen('#g-ok'))) await p.locator('#shoot').dispatchEvent('pointerdown', { pointerId: 1 }); await p.waitForTimeout(60); }
+      else if (kind === 'logs') { const n = await p.evaluate(() => window.__mini.next()); if (!n) { await p.waitForTimeout(100); continue; } const [x, y] = await centre(n.sel); await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x, y + n.dy / 2); await p.mouse.move(x, y + n.dy + 1); await p.mouse.up(); }
+      else if (kind === 'model') { const n = await p.evaluate(() => window.__mini.next()); if (!n) { await p.waitForTimeout(100); continue; } await p.tap(`.bit[data-i="${n[0]}"]`); await p.tap(`.bit[data-i="${n[1]}"]`); }
+      else if (kind === 'pipes') { const n = await p.evaluate(() => window.__mini.next()); if (n < 0) { await p.waitForTimeout(100); continue; } await p.tap(`.ptile[data-i="${n}"]`); }
+      else if (kind === 'refinery') { const n = await p.evaluate(() => window.__mini.next()); if (n == null) { await p.waitForTimeout(100); continue; } await p.tap(`.ttray[data-i="${n}"]`); }
+      else if (kind === 'casing') { const n = await p.evaluate(() => window.__mini.state()); if (n.pick !== undefined) { if (n.pick === 2) { await shot('tray-' + id); await check(); } await p.tap(`.pipe[data-i="${n.pick}"]`); } else if (await seen('#drill')) { await p.locator('#drill').dispatchEvent('pointerdown', { pointerId: 1 }); await p.waitForFunction(() => window.__mini.state().drill !== false, null, { polling: 'raf' }); await p.locator('#drill').dispatchEvent('pointerup', { pointerId: 1 }); } else await p.waitForTimeout(100); }
+      else if (kind === 'cooling') { await p.evaluate(() => new Promise((r) => { const b = document.querySelector('#cool'); const f = () => { if (document.querySelector('#g-ok') || !document.querySelector('#cool')) return r(); b.dispatchEvent(new PointerEvent(window.__mini.want() ? 'pointerdown' : 'pointerup', { pointerId: 1 })); setTimeout(f, 40); }; setTimeout(() => r(), 9000); f(); })); if (k === 1) await shot('play-' + id); }
+      await p.waitForTimeout(40);
+    }
+    await p.waitForTimeout(250); await check(); await shot('won-' + id); await p.tap('#g-ok');
+  }
   async function story(id) { // tap through a task
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 60; i++) {
       await p.waitForTimeout(150); if (!(await p.evaluate(() => document.body.classList.contains('story'))) || (await seen('#puzzle'))) return;
-      if (await seen('#modal .card')) { await check(); if (i % 2) await shot('card'); await p.tap('#modal .go'); }
+      if (await seen('#game')) await mini(id);
+      else if (await seen('#modal .card')) { await check(); if (i % 2) await shot('card'); await p.tap('#modal .go'); }
       else if (await seen('#styles')) { await check(); await p.locator('#styles .style').nth(1).tap(); await p.waitForTimeout(700); await shot('style-' + id); await p.locator('#styles > .go').tap(); }
-      else if (await seen('#talk .opt')) { await check(); await shot('quiz-' + id); const wrong = await p.evaluate((id) => __game.build.tasks.find((t) => t.id === id).quiz.options.findIndex((o) => !o.ok), id); if (!(await seen('.why'))) await p.locator('.opt').nth(wrong).tap(); else { await check(); await p.evaluate(() => 0); const ok = await p.evaluate((id) => __game.build.tasks.find((t) => t.id === id).quiz.options.findIndex((o) => o.ok), id); await p.locator('.opt').nth(ok).tap(); } }
+      else if (await seen('#talk .opt')) { await check(); await shot('quiz-' + id); const quiz = await p.evaluate((id) => !!__game.build.tasks.find((t) => t.id === id).quiz, id); if (!quiz) { await p.locator('.opt').first().tap(); continue; } const wrong = await p.evaluate((id) => __game.build.tasks.find((t) => t.id === id).quiz.options.findIndex((o) => !o.ok), id); if (!(await seen('.why'))) await p.locator('.opt').nth(wrong).tap(); else { await check(); await p.evaluate(() => 0); const ok = await p.evaluate((id) => __game.build.tasks.find((t) => t.id === id).quiz.options.findIndex((o) => o.ok), id); await p.locator('.opt').nth(ok).tap(); } }
       else if (await seen('#talk .go')) { await check(); await p.tap('#talk .go'); }
     } throw Error('stuck in ' + id);
   }
-  await p.addInitScript((ch) => { if (window.name === 'seeded') return; window.name = 'seeded'; // only before the first load const all = [7, 13, 17], ids = 'camp licence geology seismic pad explore test appraise wells separator inject tanks loading compressor gasplant pipeline power bridge homes school park solar'.split(' '), n = [0, 7, 13, 17][ch]; const done = {}; ids.slice(0, n).forEach((k) => (done[k] = 0)); localStorage.setItem('wildcat-county/save', JSON.stringify({ money: 18000, stars: { pump: 2 }, runs: {}, hour: 9, sky: 'clear', vale: ch < 0 ? undefined : { stars: 30, level: 5, done, stock: { oil: 500, gas: 200 }, order: { oil: null, gas: null }, seen: Date.now(), intro: true } })); }, { start: -1, drive: 3 }[mode] ?? +mode);
+  await p.addInitScript((ch) => { if (window.name === 'seeded') return; window.name = 'seeded'; /* only before the first load */ const ids = 'camp licence hiregeo geology seismic logs model hiredrill pad explore test appraise wells hireops separator inject tanks loading gaswell compressor gasplant pipeline power hireref refinery bridge homes school airport funpark park seaseis seamodel platform subsea lng solar'.split(' '), done = {}; if (ch >= 0) ids.slice(0, [0, 11, 18, 23, 25, 31][ch]).forEach((k) => (done[k] = 0)); localStorage.setItem('wildcat-county/save', JSON.stringify({ money: 40000, stars: { pump: 2 }, runs: {}, hour: 9, sky: 'clear', vale: ch < 0 ? undefined : { stars: 30, level: 5, done, stock: { oil: 500, gas: 200 }, order: {}, seen: Date.now(), intro: true } })); }, { start: -1, drive: 4 }[mode] ?? +mode);
   await p.goto(url); await p.waitForTimeout(900); await check(); await shot('title'); await p.tap('#play'); await p.waitForTimeout(400);
   const tap = (q) => p.tap(q);
   if (mode === 'start') { await shot('world'); await tap('#valley'); await p.waitForTimeout(1200); await shot('intro'); await story('intro'); await level(); await p.waitForTimeout(300); await check(); await shot('window'); await p.locator('#modal .go', { hasText: 'Do it' }).tap(); await p.waitForTimeout(100); await story('camp'); await p.waitForTimeout(1500); await shot('back'); await tap('#valley'); await p.locator('#modal .go', { hasText: 'Play puzzle' }).tap(); await level(); await p.tap('#modal .x'); const raw = () => p.evaluate(() => { const v = JSON.parse(localStorage.getItem('wildcat-county/save') ?? '{}'); return [v.money, JSON.stringify(v.vale)?.slice(0, 90)].join(' '); }); const was = await raw(); await p.reload(); await p.waitForTimeout(500); if ((await raw()) !== was) console.log('SAVE CHANGED', was, '=>', await raw()); console.log('after reload', await p.evaluate(() => { const s = __game.save, v = s.vale; return [v.level, v.stars, s.money, Object.keys(v.done)].join(); })); }
@@ -37,7 +56,7 @@ const { chromium } = require('playwright'); const [mode, dir, land] = process.ar
     await tap('#valley'); await p.locator('#modal .go', { hasText: 'Do it' }).tap(); await p.waitForTimeout(100); await story('bridge'); await p.waitForTimeout(900);
     await p.evaluate(() => { const g = __game; Object.assign(g.truck, { x: 14, z: -281.5, h: Math.PI / 2, v: 0 }); Object.assign(g.hero, { x: 14, z: -278.5, y: 0 }); }); await p.waitForTimeout(500); await tap('#ride'); console.log('new bridge', await go([[30, -281.5], [38, -281.5]])); await p.waitForTimeout(700); await shot('new'); console.log('over', await go([[56, -281.5], [70, -281.5]]));
   } else {
-    const want = [7, 13, 17, 22][+mode]; for (;;) { const s = await p.evaluate(() => ({ id: __game.build.next()?.id, n: Object.keys(__game.save.vale.done).length })); if (!s.id || s.n >= want) break; await p.waitForTimeout(150); await tap('#valley'); await p.locator('#modal .go', { hasText: 'Do it' }).tap(); await p.waitForTimeout(100); await story(s.id); }
+    const want = [11, 18, 23, 25, 31, 37][+mode]; for (;;) { const s = await p.evaluate(() => ({ id: __game.build.next()?.id, n: Object.keys(__game.save.vale.done).length })); if (!s.id || s.n >= want) break; await p.waitForTimeout(150); await tap('#valley'); await p.locator('#modal .go', { hasText: 'Do it' }).tap(); await p.waitForTimeout(100); await story(s.id); }
     await p.waitForTimeout(1200); await shot('end'); await tap('#valley'); await p.waitForTimeout(200); await check(); await shot('window'); const d = p.locator('.order .go:not([disabled])'); if (await d.count()) { const c0 = await p.evaluate(() => __game.save.money); await d.first().tap(); await p.waitForTimeout(300); console.log('delivery paid', (await p.evaluate(() => __game.save.money)) - c0); } await p.tap('#modal .x'); await p.waitForTimeout(2500); await shot('after');
   }
   console.log(mode, land ?? '', 'OK', Math.round((Date.now() - t0) / 1000) + 's', 'overflow:', [...overflow].join() || 'none', 'errors:', errors.join(' | ') || 'none'); await b.close();
