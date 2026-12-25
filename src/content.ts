@@ -1,8 +1,8 @@
 /** Story, tasks, clients and prices. All names and field data are invented. */
 import type { GameId } from './games';
-export type Who = 'priya' | 'omar' | 'marta' | 'anton' | 'linh' | 'kaito';
+export type Who = 'priya' | 'omar' | 'marta' | 'anton' | 'linh' | 'kaito' | 'rosa';
 export const PEOPLE: Record<Who, { name: string; role: string }> = {
-  priya: { name: 'Priya', role: 'geologist' }, omar: { name: 'Omar', role: 'operator' }, marta: { name: 'Marta', role: 'refinery buyer' }, anton: { name: 'Anton', role: 'mayor' }, linh: { name: 'Linh', role: 'airline manager' }, kaito: { name: 'Kaito', role: 'ship captain' },
+  priya: { name: 'Priya', role: 'geologist' }, omar: { name: 'Omar', role: 'operator' }, marta: { name: 'Marta', role: 'refinery buyer' }, anton: { name: 'Anton', role: 'mayor' }, linh: { name: 'Linh', role: 'airline manager' }, kaito: { name: 'Kaito', role: 'ship captain' }, rosa: { name: 'Rosa', role: 'paint maker' },
 };
 export interface Line { who: Who; text: string }
 export interface Option { label: string; ok?: boolean; why: string }
@@ -22,7 +22,7 @@ export interface Task {
   lesson: string;
 }
 export const CHAPTERS: { name: string; who: Who; text: string }[] = [
-  { name: 'The first order', who: 'marta', text: 'I want to buy crude oil. Find me some!' }, { name: 'Sell crude oil', who: 'marta', text: 'You found oil! My trucks are ready when you are.' }, { name: 'Gas and condensate', who: 'anton', text: 'The town needs gas for heating, and Marta wants condensate.' },
+  { name: 'The first order', who: 'marta', text: 'I want to buy crude oil. Find me some!' }, { name: 'Sell crude oil', who: 'marta', text: 'You found oil! My trucks are ready when you are.' }, { name: 'Gas and condensate', who: 'anton', text: 'The town needs gas for heating, and Rosa wants condensate for her paint factory.' },
   { name: 'The refinery', who: 'linh', text: 'My planes need jet fuel, not crude oil. Can you refine it?' }, { name: 'Build the city', who: 'anton', text: 'You bring jobs and money. Now let us build a real city!' }, { name: 'Out to sea', who: 'kaito', text: 'I need LNG for my ship. There is gas under the sea.' },
 ];
 export const TASKS: Task[] = [
@@ -120,7 +120,7 @@ export const TASKS: Task[] = [
     before: [{ who: 'omar', text: 'Gas from the ground is wet and dirty. It has to be cleaned before anyone can use it.' }],
     quiz: { who: 'omar', ask: 'Why must we take the water out of the gas?', options: [
       { label: 'Wet gas is too heavy to move', why: 'The weight is not the problem. Think about what water does inside a cold steel pipe.' }, { label: 'Water can freeze with gas and rust the pipe', ok: true, why: 'Yes! Water and gas form hydrate, a kind of ice that blocks pipes. With CO2 it also eats the steel.' }, { label: 'So that the gas smells better', why: 'Natural gas has no smell at all. The smell is added later, so that people notice a leak.' }] },
-    after: [{ who: 'omar', text: 'Dry, clean gas on one side, condensate in the tank on the other.' }, { who: 'marta', text: 'I will take that condensate. It makes wonderful petrol.' }], lesson: 'A gas plant removes water, CO2 and hydrogen sulphide, and collects valuable liquids such as propane.' },
+    after: [{ who: 'omar', text: 'Dry, clean gas on one side, condensate in the tank on the other.' }, { who: 'rosa', text: 'Hello, I am Rosa. I make paint, and I need light solvents. I will buy your condensate!' }], lesson: 'A gas plant removes water, CO2 and hydrogen sulphide, and collects valuable liquids such as propane.' },
   { id: 'pipeline', chapter: 2, title: 'Lay the pipeline', stars: 1, game: 'pipeline', coins: 1400, at: { x: 40, z: -4 },
     before: [{ who: 'anton', text: 'The pipe has to cross our river. Please make sure that it can never leak.' }],
     quiz: { who: 'omar', ask: 'The pipe is welded and coated. What is the last check before we let gas in?', options: [
@@ -186,7 +186,7 @@ export type Product = 'oil' | 'gas' | 'condensate' | 'fuel' | 'lng';
 export const PRODUCTS: Record<Product, { from: string; who: Who; label: string; unit: string; perSecond: number; store: number; min: number; max: number; price: number; uses?: number; first: number; asks: string[] }> = {
   oil: { from: 'loading', who: 'marta', label: 'crude oil', unit: 'barrels', perSecond: 6, store: 900, min: 150, max: 350, price: 1.8, first: 300, asks: ['The refinery is running low. Can you help?', 'We are making fuel for the harvest.', 'I need oil for a new batch of plastic for hospitals.', 'The ferry company needs marine fuel.'] },
   gas: { from: 'power', who: 'anton', label: 'gas', unit: 'thousand m³', perSecond: 1.6, store: 320, min: 60, max: 130, price: 8.4, first: 110, asks: ['A cold night is coming. The town needs heat.', 'The bakery is lighting its ovens.', 'The greenhouse wants gas for the winter.', 'The hospital needs a reliable supply.'] },
-  condensate: { from: 'gasplant', who: 'marta', label: 'condensate', unit: 'barrels', perSecond: 1, store: 200, min: 40, max: 90, price: 5, first: 60, asks: ['I want to blend it into petrol.', 'The paint factory needs a light solvent.', 'Heavy oil flows better with some condensate in it.'] },
+  condensate: { from: 'gasplant', who: 'rosa', label: 'condensate', unit: 'barrels', perSecond: 1, store: 200, min: 40, max: 90, price: 5, first: 60, asks: ['My paint factory needs a light solvent.', 'I am mixing blue paint for the new boats.', 'The whole town wants yellow houses this year.'] },
   fuel: { from: 'refinery', who: 'linh', label: 'jet fuel', unit: 'barrels', perSecond: 1.6, store: 360, min: 80, max: 170, price: 6.5, uses: 1.4, first: 120, asks: ['The holiday flights are fully booked.', 'The rescue plane needs a full tank.', 'We are opening a new route to the coast.'] },
   lng: { from: 'lng', who: 'kaito', label: 'LNG', unit: 'tonnes', perSecond: 0.7, store: 160, min: 35, max: 80, price: 28, first: 50, asks: ['The islands are waiting for light.', 'An island school wants to stop burning diesel.', 'A cold winter is coming in the north.'] },
 };

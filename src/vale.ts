@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { TASKS } from './content';
+import { TASKS, type Product } from './content';
 import { rng } from './match';
 import { bridgeY, edge, riverW, riverX, setBridge, VALE } from './valeland';
 import { SEA, waveAt, wellheadPlatform, type Deck, type Post, type Solid } from './offshore';
@@ -144,6 +144,21 @@ const fox = wellheadPlatform(VALE.x - 385, VALE.z + 65), ships: { lng?: T.Object
 function bigRig(i: number) { const r = rig(style('explore', i)); r.root.scale.setScalar(0.62); r.root.userData.tick = r.tick; return r.root; }
 
 /** Builds the valley. `boxes` and `circles` are the county's own lists of solid things. */
+/** Where the clients wait, and where each product comes out. `x, z` is the pile, `fx, fy, fz` the outlet. */
+export const MARKET = { x: -24, z: 23.4 };
+export interface Source { id: string; p: Product; x: number; z: number; fx: number; fy: number; fz: number; cap: number }
+export const SOURCES: Source[] = [
+  { id: 'oil1', p: 'oil', x: 5, z: -7, fx: 0, fy: 1.5, fz: -9, cap: 120 }, { id: 'oil2', p: 'oil', x: -21, z: -9, fx: -22, fy: 1.5, fz: -13, cap: 120 }, { id: 'oil3', p: 'oil', x: 14, z: -19.5, fx: 14, fy: 1.5, fz: -24, cap: 120 },
+  { id: 'gas1', p: 'gas', x: 30, z: 3, fx: 28, fy: 2, fz: -2, cap: 130 }, { id: 'cond1', p: 'condensate', x: 21, z: -13.5, fx: 21, fy: 2, fz: -10, cap: 70 }, { id: 'fuel1', p: 'fuel', x: 15, z: 45.5, fx: 9, fy: 2, fz: 41, cap: 140 }, { id: 'lng1', p: 'lng', x: -226, z: 191, fx: -223, fy: 2, fz: 186, cap: 60 },
+];
+const GOODS: Record<Product, () => Kit> = {
+  oil: () => drum('#30343f', '#ffb52e'), condensate: () => drum('#f0a01e', '#fff3c4'), fuel: () => drum('#1f7fc4', '#ffffff'),
+  gas: () => new Kit().cyl(0.5, 0.5, 1.7, '#2f9fe0', 0, 0.85, 0, undefined, 14).ball(0.5, '#2f9fe0', 0, 1.7, 0).cyl(0.16, 0.16, 0.5, '#e8edf0', 0, 2.3, 0), lng: () => new Kit().ball(0.95, '#f4f8fb', 0, 1.1, 0).cyl(0.98, 0.98, 0.2, '#1f8fd0', 0, 1.1, 0, undefined, 18).box(1.4, 0.3, 1.4, '#5b7486', 0, 0.15, 0),
+};
+const drum = (a: string, b: string) => new Kit().cyl(0.72, 0.72, 1.7, a, 0, 0.85, 0, undefined, 16).cyl(0.77, 0.77, 0.14, b, 0, 0.5, 0, undefined, 16).cyl(0.77, 0.77, 0.14, b, 0, 1.2, 0, undefined, 16).cyl(0.6, 0.6, 0.05, b, 0, 1.72, 0, undefined, 16);
+const LOOKS: Record<Product, [string, string, string]> = { oil: ['#7a3f8c', '#f3cba9', '#e7c26a'], gas: ['#2c4a78', '#dba27a', '#d9d9d6'], condensate: ['#e0567a', '#8a5636', '#2a1a18'], fuel: ['#1f7fc4', '#f0c49c', '#1d1a22'], lng: ['#18253f', '#e6b48a', '#ffffff'] }, LINE_UP: Product[] = ['oil', 'gas', 'condensate', 'fuel', 'lng'];
+interface Guest { p: Person; load: T.Object3D; x: number; slot: number; state: 'in' | 'wait' | 'happy' | 'out' | 'gone'; t: number; ph: number }
+
 export function buildVale(world: { scene: T.Scene; boxes: Solid[]; circles: Post[]; decks: Deck[] }) {
   const scene = new T.Group(); scene.position.set(VALE.x, 0, VALE.z); world.scene.add(scene);
   const solid = ([x, z, w, d, h]: Sol, ox = 0, oz = 0): Solid => ({ x: VALE.x + ox + x, z: VALE.z + oz + z, hx: w / 2, hz: d / 2, h });
@@ -153,7 +168,7 @@ export function buildVale(world: { scene: T.Scene; boxes: Solid[]; circles: Post
   const rg = new T.BufferGeometry(); rg.setAttribute('position', new T.Float32BufferAttribute(pts, 3)); rg.setIndex(idx); rg.computeVertexNormals(); const river = new T.Mesh(rg, new T.MeshLambertMaterial({ color: '#2f9fcb', side: T.DoubleSide })); river.receiveShadow = true; scene.add(river);
   const glints = new T.InstancedMesh(new T.PlaneGeometry(0.16, 1.5).rotateX(-Math.PI / 2), new T.MeshLambertMaterial({ color: '#bdeaf5' }), 60); glints.frustumCulled = false; scene.add(glints);
   // Trees away from all sites
-  const r = rng(12), sites: V[] = [...ITEMS.filter((i) => i.x || i.z).map((i): V => [i.x, i.z, 14]), [0, -6, 17], [14, -14, 12], [70, 8, 12], [80, 10, 9], [72, 28, 9], [81, 30, 9], [70, 42, 9], [80, 44, 9], [-16, 14, 13], [36, -5, 9], [14, 36, 15]];
+  const r = rng(12), sites: V[] = [...ITEMS.filter((i) => i.x || i.z).map((i): V => [i.x, i.z, 14]), [0, -6, 17], [14, -14, 12], [70, 8, 12], [80, 10, 9], [72, 28, 9], [81, 30, 9], [70, 42, 9], [80, 44, 9], [-16, 14, 13], [36, -5, 9], [14, 36, 15], [-24, 24, 16], ...SOURCES.map((q): V => [q.x, q.z, 6])];
   const spots = (n: number, gap: number, road: number) => { const o: { x: number; z: number; s: number }[] = []; for (let tries = 0; o.length < n && tries < n * 60; tries++) { const x = -76 + r() * 178, z = -64 + r() * 130; if (Math.abs(z - 18) < road || (Math.abs(x) < 6 && z > 0) || Math.abs(x - riverX(z)) < riverW(z) + 4 || edge(x, z) > 6 || sites.some(([a, b, q]) => Math.hypot(a - x, b - z) < q * gap)) continue; o.push({ x, z, s: 0.8 + r() * 0.9 }); } return o; };
   const scatter = (k: Kit, list: { x: number; z: number; s: number }[], shadow = true) => { const m = k.mesh(), im = new T.InstancedMesh(m.geometry, m.material, list.length), q = new T.Quaternion(), u = new T.Vector3(0, 1, 0), M = new T.Matrix4(); list.forEach((t, i) => im.setMatrixAt(i, M.compose(new T.Vector3(t.x, -0.08, t.z), q.setFromAxisAngle(u, t.x), new T.Vector3(t.s, t.s, t.s)))); im.castShadow = shadow; im.receiveShadow = true; scene.add(im); if (shadow) list.forEach((t) => world.circles.push({ x: VALE.x + t.x, z: VALE.z + t.z, r: 0.35 * t.s })); };
   scatter(leafy(new Kit(), 0, 0), spots(46, 1, 7)); scatter(new Kit().cyl(0.2, 0.25, 1.2, '#7a5537', 0, 0.6, 0).add(new T.ConeGeometry(1.6, 2.6, 8), '#3c8350', [0, 2.2, 0]).add(new T.ConeGeometry(1.25, 2.2, 8), '#46965a', [0, 3.6, 0]).add(new T.ConeGeometry(0.8, 1.8, 8), '#52a866', [0, 4.9, 0]), spots(34, 1, 8));
@@ -165,12 +180,26 @@ export function buildVale(world: { scene: T.Scene; boxes: Solid[]; circles: Post
   const dust = (x: number, z: number) => puff.forEach((q, i) => { if (i % 2) return; const a = Math.random() * 6.3; Object.assign(q, { x: x + Math.cos(a) * 5, y: 0.6, z: z + Math.sin(a) * 5, vx: Math.cos(a) * 5, vz: Math.sin(a) * 5, life: 0.7 + Math.random() * 0.5 }); });
 
   // Life in the valley
-  const walkers: { p: Person; x: number; z: number; tx: number; tz: number; wait: number; ph: number; h: number; need: string; hx: number; hz: number }[] = ([['#2f8f6b', '#a8704a', '#ffffff', '', -38, 11], ['#f07a2b', '#9c6644', '#ffcf33', 'pad', 5, -2], ['#f07a2b', '#d9a273', '#ffffff', 'wells', -17, -8], ['#1f7fc4', '#ecc09a', '#ffcf33', 'separator', 13, 9], ['#7a3f8c', '#f3cba9', '#e7c26a', 'loading', -7, 14], ['#2c4a78', '#dba27a', '#d9d9d6', 'licence', 64, 14], ['#c2527d', '#8a5636', '#1f1a1a', 'power', 74, 16], ['#e58fb1', '#f0c8a8', '#7a3b1e', 'school', 59, 37], ['#3f9b57', '#9c6644', '#1f1a1a', 'park', 53, 41], ['#8a5cf0', '#e0ac82', '#e7c26a', 'homes', -54, 32], ['#1f7fc4', '#f0c49c', '#1d1a22', 'airport', -128, 0], ['#f06fa0', '#c68a5f', '#d9b98c', 'funpark', -15, 47], ['#f59a2c', '#ecc09a', '#7a3b1e', 'funpark', -24, 47], ['#8d5a4a', '#9c6644', '#ffcf33', 'refinery', 12, 46], ['#18253f', '#e6b48a', '#ffffff', 'lng', -218, 185]] as const).map(([coat, skin, hat, need, x, z]) => { const p = person(coat, skin, hat); scene.add(p.root); return { p, x, z, tx: x, tz: z, wait: Math.random() * 3, ph: 0, h: 0, need, hx: x, hz: z }; });
+  const walkers: { p: Person; x: number; z: number; tx: number; tz: number; wait: number; ph: number; h: number; need: string; hx: number; hz: number }[] = ([['#2f8f6b', '#a8704a', '#ffffff', '', -38, 11], ['#f07a2b', '#9c6644', '#ffcf33', 'pad', 5, -2], ['#f07a2b', '#d9a273', '#ffffff', 'wells', -17, -8], ['#1f7fc4', '#ecc09a', '#ffcf33', 'separator', 13, 9], ['#f07a2b', '#f3cba9', '#ffffff', 'loading', -7, 14], ['#2c4a78', '#dba27a', '#d9d9d6', 'licence', 64, 14], ['#c2527d', '#8a5636', '#1f1a1a', 'power', 74, 16], ['#e58fb1', '#f0c8a8', '#7a3b1e', 'school', 59, 37], ['#3f9b57', '#9c6644', '#1f1a1a', 'park', 53, 41], ['#8a5cf0', '#e0ac82', '#e7c26a', 'homes', -54, 32], ['#1f7fc4', '#f0c49c', '#1d1a22', 'airport', -128, 0], ['#f06fa0', '#c68a5f', '#d9b98c', 'funpark', -15, 47], ['#f59a2c', '#ecc09a', '#7a3b1e', 'funpark', -24, 47], ['#8d5a4a', '#9c6644', '#ffcf33', 'refinery', 12, 46], ['#18253f', '#e6b48a', '#ffffff', 'lng', -218, 185]] as const).map(([coat, skin, hat, need, x, z]) => { const p = person(coat, skin, hat); scene.add(p.root); return { p, x, z, tx: x, tz: z, wait: Math.random() * 3, ph: 0, h: 0, need, hx: x, hz: z }; });
   const truck = tankerTruck(), bus = make(new Kit().box(2.3, 2.3, 7, '#ffc62e', 0, 1.8, 0).box(2.34, 0.8, 6.2, '#29404e', 0, 2.3, 0.1).box(2.36, 0.2, 7.05, '#29404e', 0, 1.3, 0).box(2.3, 0.2, 7, '#ffffff', 0, 3, 0).cyl(0.5, 0.5, 2.4, '#1b1d22', 0, 0.55, 2.2, [0, 0, 1.57]).cyl(0.5, 0.5, 2.4, '#1b1d22', 0, 0.55, -2.2, [0, 0, 1.57])); scene.add(truck, bus);
   const pulses = Array.from({ length: 6 }, () => { const m = new T.Mesh(new T.SphereGeometry(0.75, 12, 8), new T.MeshBasicMaterial({ color: '#8fe3ff', transparent: true, opacity: 0.85 })); m.visible = false; scene.add(m); return m; });
   let done: Done = {}, trip = -1, pulse = 0, busAt = 0, away = -1, stood = false; const mineNow: Solid[] = [];
 
+  // The market by the road, the piles at the wells, and the clients
+  { const k = new Kit().box(40, 0.1, 6, '#e6cf9c', MARKET.x, 0.02, MARKET.z + 0.6).box(9, 1.1, 1.4, '#a9713f', MARKET.x, 0.6, MARKET.z + 5).box(9.4, 0.16, 1.8, '#f4e3bd', MARKET.x, 1.2, MARKET.z + 5); for (const x of [-4.4, 4.4]) k.box(0.2, 3.6, 0.2, '#8a5a34', MARKET.x + x, 1.8, MARKET.z + 6); for (let i = 0; i < 8; i++) k.box(1.2, 0.16, 3.2, i % 2 ? '#ffffff' : '#e8503a', MARKET.x - 4.2 + i * 1.2, 3.6, MARKET.z + 5.2, [0.25, 0, 0]); scene.add(k.mesh()); world.boxes.push(solid([MARKET.x, MARKET.z + 5, 9.4, 2, 3.6])); }
+  const goods = Object.fromEntries(LINE_UP.map((p) => [p, GOODS[p]().mesh()])) as unknown as Record<Product, T.Mesh>;
+  const piles = SOURCES.map((s) => ({ s, n: 0, item: Array.from({ length: 6 }, (_, i) => { const o = goods[s.p].clone(); o.visible = false; scene.add(o); return { o, t: 1, x: s.x + ((i % 3) - 1) * 1.75, y: 0.1, z: s.z + (i < 3 ? 0 : 1.75) }; }) }));
+  const guests = new Map<Product, Guest>(); let size = 1;
+  const fill = (id: string, part: number) => { const q = piles.find((o) => o.s.id === id)!; q.n = Math.min(6, Math.floor(part * 6 + 0.001)); };
+
   return {
+    world: VALE, has: (id: string) => id in done, fill, empty(id: string) { fill(id, 0); },
+    /** Seen from above, people are drawn larger so that you can recognise them. */
+    big(v: boolean) { size = v ? 2.5 : 1; },
+    clients(list: Product[]) { for (const p of list) if (!guests.has(p)) { const q = person(...LOOKS[p]), slot = MARKET.x + 14 - LINE_UP.indexOf(p) * 7, load = goods[p].clone(); load.scale.setScalar(0.5); load.position.set(0, 1.95, 0); load.visible = false; q.root.add(load); scene.add(q.root); guests.set(p, { p: q, load, x: slot - 14, slot, state: 'in', t: 0, ph: 0 }); } },
+    guest(p: Product) { const g = guests.get(p); return g?.state === 'wait' ? { x: g.x, z: MARKET.z } : null; },
+    /** Hands the goods over. The client cheers, leaves, and comes back later with a new order. */
+    serve(p: Product) { const g = guests.get(p); if (g?.state !== 'wait') return false; g.state = 'happy'; g.t = 0; if (p === 'gas') pulse = 6; else if (p === 'lng') away = 0; else if (p === 'oil') trip = 0; return true; },
     /** Show what has been built. `pop` animates the objects of that task. */
     sync(d: Done, pop?: string) {
       done = d; setBridge('bridge' in d);
@@ -185,7 +214,6 @@ export function buildVale(world: { scene: T.Scene; boxes: Solid[]; circles: Post
       if ('platform' in d && !stood) { stood = true; world.decks.push(...fox.decks); world.boxes.push(...fox.solids); world.circles.push(...fox.posts); }
       if (pop) { const t = TASKS.find((q) => q.id === pop)!; dust(t.at.x, t.at.z); if (pop === 'wells') JACKS.forEach(([x, z]) => dust(x, z)); }
     },
-    sendTruck() { trip = 0; }, sendGas() { pulse = 6; }, sendShip() { away = 0; },
     /** `stop` tells a vehicle that something stands in front of it. */
     tick(t: number, dt: number, calm: boolean, stop: (x: number, z: number, dir: number) => boolean) {
       for (let i = 0; i < 60; i++) { const f = ((t * 0.02 + i * 0.618) % 1), z = -58 + f * 112, x = riverX(z) + Math.sin(i * 12.9) * Math.max(0, riverW(z) - 1); glints.setMatrixAt(i, M4.makeScale(1, 1, Math.max(0.001, Math.sin(f * Math.PI))).setPosition(x, -0.46, z)); } glints.instanceMatrix.needsUpdate = true;
@@ -196,6 +224,12 @@ export function buildVale(world: { scene: T.Scene; boxes: Solid[]; circles: Post
         const on = !w.need || w.need in done; w.p.root.visible = on; if (!on) continue; let go = 0;
         if (w.wait > 0) { w.wait -= dt; if (w.wait <= 0) { w.tx = w.hx + (Math.random() - 0.5) * 9; w.tz = w.hz + (Math.random() - 0.5) * 2.6; } } else if (Math.hypot(w.tx - w.x, w.tz - w.z) < 0.3) w.wait = 1.5 + Math.random() * 4; else { w.h = Math.atan2(w.tx - w.x, w.tz - w.z); w.x += Math.sin(w.h) * 1.8 * dt; w.z += Math.cos(w.h) * 1.8 * dt; go = 0.6; }
         w.ph += dt * (go ? 7 : 2); w.p.pose(w.ph, go); w.p.root.position.set(w.x, 0.12, w.z); w.p.root.rotation.y = w.h;
+      }
+      for (const q of piles) q.item.forEach((o, i) => { const want = i < q.n; if (want && !o.o.visible) { o.o.visible = true; o.t = calm ? 1 : -0.12 * i; } if (!want) { o.o.visible = false; return; } if (o.t < 1) { o.t = Math.min(1, o.t + dt * 1.5); } const f = Math.max(0, o.t), b = f === 1 ? 0 : Math.sin(f * Math.PI) * 3.2; o.o.position.set(q.s.fx + (o.x - q.s.fx) * f, (1 - f) * q.s.fy + o.y + b, q.s.fz + (o.z - q.s.fz) * f); o.o.rotation.x = f === 1 ? 0 : f * 6.283; o.o.scale.setScalar(Math.min(1, 0.3 + f)); });
+      for (const g of guests.values()) {
+        g.t += dt; let go = 0, h = 0, up = 0; const pace = 3 * size * dt;
+        if (g.state === 'in') { go = 0.8; h = Math.PI / 2; g.x = Math.min(g.slot, g.x + pace); if (g.x === g.slot) { g.state = 'wait'; g.t = 0; } } else if (g.state === 'happy') { up = Math.abs(Math.sin(g.t * 7)) * 0.7; if (g.t > 0.9) g.load.visible = true; if (g.t > 1.8) g.state = 'out'; } else if (g.state === 'out') { go = 0.8; h = -Math.PI / 2; g.x -= pace; if (g.x < MARKET.x - 34) { g.state = 'gone'; g.t = 0; } } else if (g.state === 'gone' && g.t > 1.5) { g.state = 'in'; g.load.visible = false; g.x = MARKET.x - 34; }
+        g.ph += dt * (go ? 9 : 2); g.p.pose(g.ph, go); g.p.root.visible = g.state !== 'gone'; g.p.root.scale.setScalar(size); g.p.root.position.set(g.x, 0.1 + up, MARKET.z); g.p.root.rotation.y = h;
       }
       // Road traffic: x along the road, bridge a little higher
       const road = (o: T.Object3D, x: number, dir: number) => { o.position.set(x, bridgeY(x, 18) ?? 0.1, 18 + 1.3 * dir); o.rotation.y = (dir * Math.PI) / 2; };

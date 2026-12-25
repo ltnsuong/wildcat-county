@@ -21,9 +21,11 @@ const far = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
 interface Save { money: number; stars: Record<string, number>; runs: Record<string, number>; hour: number; muted: boolean; sky: Sky | 'auto'; vale: ValeSave }
 const KEY = 'wildcat-county/save';
 const save: Save = { money: 0, stars: {}, runs: {}, hour: 9, muted: false, sky: 'auto', vale: freshVale() };
-try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* start fresh */ }
+// If the browser hands over the saved game late, a new game must never be written over it.
+let ours = false; const kept = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+{ const raw = kept(); if (raw) { ours = true; try { Object.assign(save, JSON.parse(raw)); } catch { /* start fresh */ } } }
 save.vale = { ...freshVale(), ...save.vale };
-const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* playing without saving */ } };
+const store = () => { if (!ours && kept()) return; ours = true; try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* playing without saving */ } };
 const done = () => JOBS.filter((j) => save.stars[j.id]).length;
 
 // ------------------------------------------------------------------ scene
@@ -77,12 +79,14 @@ const colour = new T.Color(); for (let i = 0; i < PUFFS; i++) puffs.setColorAt(i
 const emit = (x: number, y: number, z: number, tint: string, size: number, up: number, life: number) => { const i = nextPuff++ % PUFFS; Object.assign(puff[i], { x: x + Math.random() - 0.5, y, z: z + Math.random() - 0.5, life, max: life, up, size }); puffs.setColorAt(i, colour.set(tint)); puffs.instanceColor!.needsUpdate = true; };
 
 // ------------------------------------------------------------------ the green valley
+const probe = new T.Vector3();
 const build = makeBuild({
   save, store: () => store(), world, toast: (t, w) => toast(t, w), stop: () => { stopInput(); audio.drive(0, false); }, where: () => me(),
   bring(x, z) {
     if (job || busy) return 'Finish or drop your field job first. You can drop it in the Jobs menu.'; if (hero.car === heli && !landed()) return 'Land the helicopter first.';
     if (hero.car) { hero.car.v = 0; hero.car = null; } Object.assign(hero, { x, z, vy: 0, h: Math.PI, stride: 0 }); for (let i = 0; i < 8 && solve(hero, 0.5, null, 0); i++); hero.y = floorAt(hero.x, hero.z, 1); look.yaw = 0; return '';
   },
+  screen: (x, y, z) => { probe.set(x, y, z).project(camera); return { x: (probe.x * 0.5 + 0.5) * innerWidth, y: (0.5 - probe.y * 0.5) * innerHeight, ok: probe.z < 1 && Math.abs(probe.x) < 1.15 && Math.abs(probe.y) < 1.25 }; },
   blocks: (x, z, dir) => [me(), ...mine].some((o) => { const f = (o.x - x) * dir; return f > 0 && f < 13 && Math.abs(o.z - z) < 2.6; }),
 });
 $('valley').onclick = () => { if (!busy && playing) { audio.start(); build.open(); } };
@@ -216,7 +220,7 @@ $('win-ok').onclick = () => { $('win').hidden = true; if (done() < JOBS.length) 
 const sound = $('sound'); const paintSound = () => { sound.setAttribute('aria-pressed', String(!save.muted)); sound.classList.toggle('off', save.muted); }; audio.muted = save.muted; paintSound();
 sound.onclick = () => { save.muted = !save.muted; audio.start(); audio.mute(save.muted); paintSound(); store(); };
 const full = $('full'); full.hidden = !document.fullscreenEnabled; full.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { full.hidden = true; }); };
-$('play').onclick = () => { audio.start(); audio.tap(); playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (!done()) startJob(JOBS[0]); else toast(done() < JOBS.length ? 'Welcome back. There is a green valley north of camp, waiting to be developed. Tap Valley to begin, or Jobs for the next field job.' : 'Welcome back. Every field job is done. Tap Valley to build in the north.', 'Dana'); };
+$('play').onclick = () => { if (!ours && kept()) { location.reload(); return; } audio.start(); audio.tap(); playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (!done()) startJob(JOBS[0]); else if (build.started) build.open(); else toast(done() < JOBS.length ? 'Welcome back. There is a green valley north of camp, waiting to be developed. Tap Valley to begin, or Jobs for the next field job.' : 'Welcome back. Every field job is done. Tap Valley to build in the north.', 'Dana'); };
 if (done()) $('play').textContent = 'Continue';
 
 // ------------------------------------------------------------------ collisions
@@ -398,7 +402,7 @@ function placeCamera(dt: number) {
     camera.position.copy(eye); camera.lookAt(PLACES.rig.x, 15, PLACES.rig.z); return;
   }
   if (build.view) { // the story looks down on the valley
-    const v = build.view, k = v.d * (innerWidth < innerHeight ? 0.56 : 0.47); eye.lerp(new T.Vector3(v.x, k * 1.36, v.z + k * 1.48), Math.min(1, dt * 3.5)); aim.lerp(new T.Vector3(v.x, 2, v.z), Math.min(1, dt * 3.5)); camera.position.copy(eye); camera.lookAt(aim); return;
+    const v = build.view, k = v.d * (innerWidth < innerHeight ? 0.56 : 0.47); eye.lerp(new T.Vector3(v.x, k * 1.36, v.z + k * 1.48), Math.min(1, dt * (build.town ? 11 : 3.5))); aim.lerp(new T.Vector3(v.x, 2, v.z), Math.min(1, dt * (build.town ? 11 : 3.5))); camera.position.copy(eye); camera.lookAt(aim); return;
   }
   const c = hero.car, target = new T.Vector3(me().x, (c ? c.y : hero.y) + (c ? 2 : 1.6), me().z), dist = c ? c.m.length * (c === heli ? 2 : 1.4) + 4.2 + Math.abs(c.v) * 0.05 : 4.6;
   const cp = Math.cos(look.pitch), dir = new T.Vector3(Math.sin(look.yaw) * cp, Math.sin(look.pitch), Math.cos(look.yaw) * cp);
@@ -453,8 +457,8 @@ function tick(now: number) {
   const raw = Math.min(0.25, (now - last) / 1000), dt = Math.min(0.05, raw); last = now;
   if (document.hidden || build.puzzle) return;
   if (!busy) simulate(dt);
-  placeCamera(dt);
-  dark = world.setTime(save.hour, new T.Vector3(me().x, Math.max(0, hero.y), me().z).lerp(new T.Vector3(PLACES.rig.x, 0, PLACES.rig.z), playing ? 0 : 1).lerp(new T.Vector3(build.view?.x ?? 0, 0, build.view?.z ?? 0), build.view ? 1 : 0), wx, clock);
+  placeCamera(dt); if (build.town) { camera.updateMatrixWorld(); build.draw(dt); }
+  dark = world.setTime(build.town ? 10.5 : save.hour, new T.Vector3(me().x, Math.max(0, hero.y), me().z).lerp(new T.Vector3(PLACES.rig.x, 0, PLACES.rig.z), playing ? 0 : 1).lerp(new T.Vector3(build.view?.x ?? 0, 0, build.view?.z ?? 0), build.view ? 1 : 0), wx, clock);
   const c = hero.car; lamp.intensity = c ? dark * 160 : 0; if (c) { lamp.position.set(c.x + Math.sin(c.h) * 3, c.y + 1.4, c.z + Math.cos(c.h) * 3); lamp.target.position.set(c.x + Math.sin(c.h) * 20, c.y, c.z + Math.cos(c.h) * 20); }
   if (frame % 2 === 0) { hud(); if (playing) drawMap(); }
   // Keep it smooth on slower phones: lower the resolution first, then drop shadows. Must come before drawing, because resizing clears the screen.

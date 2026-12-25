@@ -44,6 +44,10 @@ North of camp. 22 real steps from licence to production, paid for with stars and
 
 The valley now has 37 steps in six chapters: the first order, crude oil, gas and condensate, refinery, city, offshore. Some steps contain a small game (`src/games.ts`): seismic shots, log correlation, geological model, casing, pipe connections, distillation, LNG cooling. Leaving a game costs nothing. Hired people give a permanent bonus.
 
+The Valley button (and Play, once the valley has begun) opens the view from above (`src/town.ts`): clients walk to the market and ask for a product, each source puts out a pile, tapping a pile moves it into the tanks, tapping a client sells. Drag to move, pinch to zoom. Walk returns to the player.
+
+In that view, oil appears as barrels beside each pump and gas as bottles. Real wells send everything through flowlines to the separator, and oil is sold by truck, pipeline or ship. Production stops when a pile is full. The refinery only uses crude oil that is not promised to a client.
+
 Also simplified: the seismic picture appears at once, with no processing, and one 2D line stands for a survey. Correlation uses one gamma ray curve and one marker, with no faults or missing section. The model has one fault and one accumulation. Casing has a fixed list of sizes and no pore pressure, cement or kick. The refinery has one tower and no cracking, treating or blending. LNG cooling is one temperature, with no pretreatment, refrigerant or pressure. The deep offshore well uses the same casing game as the onshore one. Condensate is taken at the gas plant only.
 
 Simplified there: prices, rates, volumes and times are game values. No reserves estimate, economics, casing design or well decline. Wells sit close together. The steps follow one fixed order, while real projects overlap. The log answer ignores tight, shaly and fresh-water sands. The contact picture leaves out the gas cap and the transition zone.
