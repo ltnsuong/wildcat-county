@@ -1,0 +1,362 @@
+import * as T from 'three';
+import '@fontsource-variable/exo-2/wght.css';
+import './style.css';
+import { audio } from './audio';
+import * as E from './eng';
+import { JOBS, leakAt, type JobDef, type Step } from './jobs';
+import { loggingTruck, person, pickup, type CarModel, type Person } from './models';
+import { panelOpen } from './panels';
+import { buildWorld, HALF, height, LINE, onRoad, PLACES, ROADS, type P2 } from './world';
+
+const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
+const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const far = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
+
+// ------------------------------------------------------------------ save
+interface Save { money: number; stars: Record<string, number>; runs: Record<string, number>; hour: number; muted: boolean }
+const KEY = 'wildcat-county/save';
+const save: Save = { money: 0, stars: {}, runs: {}, hour: 9, muted: false };
+try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* start fresh */ }
+const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* playing without saving */ } };
+const done = () => JOBS.filter((j) => save.stars[j.id]).length;
+
+// ------------------------------------------------------------------ scene
+const renderer = new T.WebGLRenderer({ canvas: $<HTMLCanvasElement>('view'), antialias: true, powerPreference: 'high-performance' });
+let ratio = Math.min(devicePixelRatio, 1.75);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
+renderer.toneMapping = T.NoToneMapping;
+const camera = new T.PerspectiveCamera(62, 1, 0.3, 1000);
+const world = buildWorld(), { scene } = world;
+const resize = () => { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = innerWidth < innerHeight ? 74 : 62; camera.updateProjectionMatrix(); };
+addEventListener('resize', resize); resize();
+const lamp = new T.SpotLight('#fff1cf', 0, 70, 0.55, 0.6, 1.2); scene.add(lamp, lamp.target);
+
+// ------------------------------------------------------------------ vehicles, player, people
+interface Car { id: 'pickup' | 'logger' | 'traffic'; m: CarModel; x: number; z: number; h: number; v: number; steer: number; pitch: number; roll: number; y: number; top: number; name: string; leg: number }
+const car = (id: Car['id'], m: CarModel, x: number, z: number, h: number, top: number, name: string): Car => { scene.add(m.root); return { id, m, x, z, h, v: 0, steer: 0, pitch: 0, roll: 0, y: 0, top, name, leg: 0 }; };
+const truck = car('pickup', pickup('#f26b2b', '#c94f17'), 14, -2, Math.PI / 2 * 3, 30, 'pickup'), logger = car('logger', loggingTruck(), 46, -4, -Math.PI / 2, 21, 'logging truck');
+const mine = [truck, logger];
+// Traffic goes round the outer road, keeping right.
+const LOOP: P2[] = [{ x: -182.2, z: -212.2 }, { x: -182.2, z: 192.2 }, { x: 202.2, z: 192.2 }, { x: 202.2, z: -212.2 }];
+const traffic = ([['#3a7ca5', '#2b5f80', 0, 0.2], ['#e9ecef', '#b9c0c8', 1, 0.6], ['#6a994e', '#4f7539', 2, 0.4], ['#8d5a97', '#6d4376', 3, 0.7]] as const).map(([a, b, leg, t]) => {
+  const p = LOOP[leg], q = LOOP[(leg + 1) % 4], c = car('traffic', pickup(a, b), p.x + (q.x - p.x) * t, p.z + (q.z - p.z) * t, Math.atan2(q.x - p.x, q.z - p.z), 12, 'traffic'); c.leg = leg; c.v = 10; return c;
+});
+const hero: { p: Person; x: number; z: number; y: number; vy: number; h: number; phase: number; stride: number; car: Car | null } = { p: person('#f26b2b', '#c68a5f', '#ffffff'), x: 20, z: 3, y: 0, vy: 0, h: Math.PI, phase: 0, stride: 0, car: null };
+scene.add(hero.p.root);
+interface Npc { p: Person; x: number; z: number; home: P2; r: number; to: P2; wait: number; phase: number; h: number; name: string; says: string[]; line: number; dodge: number }
+const npc = (name: string, coat: string, skin: string, x: number, z: number, r: number, says: string[], hat = '#e6b422'): Npc => { const p = person(coat, skin, hat, false); scene.add(p.root); return { p, x, z, home: { x, z }, r, to: { x, z }, wait: 1 + Math.random() * 4, phase: Math.random() * 6, h: Math.random() * 6, name, says, line: 0, dodge: 0 }; };
+const people = [
+  npc('Dana, field manager', '#1f7fc4', '#e0ac82', 22, -12, 4, ['Tap Jobs to see what needs doing.', 'Look after that pickup. We only have the one.', 'Think first, then touch the valve.'], '#ffffff'),
+  npc('Sam, mechanic', '#3b4a5a', '#7a4a2e', 54, -14, 5, ['A pump tells you what hurts. You just have to read its card.', 'Fluid pound breaks rods. Slow the pump down.']),
+  npc('Priya, geologist', '#2f8f6b', '#a8704a', 31, -14, 5, ['Low gamma ray usually means clean sand.', 'High resistivity can be oil, or just tight rock. Check the density.'], '#ffffff'),
+  npc('Lars, driller', '#d23c2e', '#f0c8a8', 171, -104, 5, ['If the pits gain and the pumps are off, shut her in.', 'Drill pipe pressure is the honest gauge.']),
+  npc('Mei, mud engineer', '#7a5fb0', '#ecc09a', 150, -102, 5, ['Too light and she kicks. Too heavy and the rock breaks.']),
+  npc('Omar, operator', '#e6a817', '#9c6644', -66, -160, 7, ['Keep the well above its bubble point and she will treat you well.', 'That flare burns gas we cannot sell yet.']),
+  npc('Rosa, shop owner', '#c2527d', '#c68a5f', 256, 100, 9, ['Slow down in the village, please!', 'My brother works on that rig.'], '#d9b98c'),
+  npc('Teo, farmer', '#6b7a3a', '#a8704a', 288, 102, 9, ['Good rain last year. You can see the green by the hills.'], '#d9b98c'),
+];
+
+// ------------------------------------------------------------------ puffs: dust and leaking gas
+const PUFFS = 70, puffs = new T.InstancedMesh(new T.IcosahedronGeometry(0.5, 0), new T.MeshLambertMaterial({ transparent: true, opacity: 0.45, depthWrite: false }), PUFFS);
+puffs.frustumCulled = false; scene.add(puffs);
+const puff = Array.from({ length: PUFFS }, () => ({ x: 0, y: -50, z: 0, life: 0, max: 1, up: 0.5, size: 1 })); let nextPuff = 0;
+const colour = new T.Color(); for (let i = 0; i < PUFFS; i++) puffs.setColorAt(i, colour);
+const emit = (x: number, y: number, z: number, tint: string, size: number, up: number, life: number) => { const i = nextPuff++ % PUFFS; Object.assign(puff[i], { x: x + Math.random() - 0.5, y, z: z + Math.random() - 0.5, life, max: life, up, size }); puffs.setColorAt(i, colour.set(tint)); puffs.instanceColor!.needsUpdate = true; };
+
+// ------------------------------------------------------------------ job marker
+const beacon = new T.Group();
+{ const mat = new T.MeshBasicMaterial({ color: '#ff5a36', transparent: true, opacity: 0.32, side: T.DoubleSide, depthWrite: false, fog: false }); const col = new T.Mesh(new T.CylinderGeometry(1, 1, 60, 20, 1, true), mat); col.position.y = 30; const ring = new T.Mesh(new T.TorusGeometry(1.15, 0.1, 8, 28).rotateX(Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffd76a' })); ring.position.y = 0.2; beacon.add(col, ring); beacon.visible = false; scene.add(beacon); }
+
+// ------------------------------------------------------------------ input
+const keys = new Set<string>(), stick = { x: 0, y: 0, id: -1, ox: 0, oy: 0 }, look = { id: -1, x: 0, y: 0, yaw: 0, pitch: 0.28, idle: 9 }, pedal = { gas: false, brake: false };
+let jumpAsked = false;
+const view = $('touch'), knob = $('knob'), base = $('stick');
+view.onpointerdown = (e) => {
+  audio.start(); view.setPointerCapture(e.pointerId);
+  if (e.clientX < innerWidth * 0.45 && e.clientY > innerHeight * 0.3 && stick.id < 0 && e.pointerType !== 'mouse') { Object.assign(stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0 }); base.style.left = `${e.clientX}px`; base.style.top = `${e.clientY}px`; base.classList.add('live'); knob.style.transform = ''; }
+  else if (look.id < 0) Object.assign(look, { id: e.pointerId, x: e.clientX, y: e.clientY });
+};
+view.onpointermove = (e) => {
+  if (e.pointerId === stick.id) { let dx = (e.clientX - stick.ox) / 52, dy = (e.clientY - stick.oy) / 52; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; } stick.x = dx; stick.y = dy; knob.style.transform = `translate(${dx * 44}px, ${dy * 44}px)`; }
+  else if (e.pointerId === look.id) { look.yaw -= (e.clientX - look.x) * 0.0062; look.pitch = clamp(look.pitch + (e.clientY - look.y) * 0.0045, -0.05, 1.2); look.x = e.clientX; look.y = e.clientY; look.idle = 0; }
+};
+view.onpointerup = view.onpointercancel = (e) => { if (e.pointerId === stick.id) { Object.assign(stick, { id: -1, x: 0, y: 0 }); base.classList.remove('live'); base.style.left = base.style.top = ''; knob.style.transform = ''; } if (e.pointerId === look.id) look.id = -1; };
+const press = (id: string, set: (on: boolean) => void) => { const b = $(id); b.onpointerdown = (e) => { b.setPointerCapture(e.pointerId); set(true); }; b.onpointerup = b.onpointercancel = () => set(false); };
+press('gas', (on) => { pedal.gas = on; }); press('brake', (on) => { pedal.brake = on; });
+$('jump').onpointerdown = () => { jumpAsked = true; };
+addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('blur', () => { keys.clear(); pedal.gas = pedal.brake = false; });
+addEventListener('keydown', (e) => {
+  if (panelOpen || !playing || menuOpen()) return;
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  keys.add(e.code); audio.start();
+  if (e.code === 'KeyE') act(); if (e.code === 'KeyF') ride(); if (e.code === 'Space') jumpAsked = true; if (e.code === 'KeyJ') openJobs();
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+
+// ------------------------------------------------------------------ messages
+let toastTimer = 0;
+const toast = (text: string, who = '', ms = 4200) => { const t = $('toast'); t.replaceChildren(); if (who) { const b = document.createElement('b'); b.textContent = who; t.append(b); } t.append(text); t.classList.add('show'); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => t.classList.remove('show'), ms); };
+const fine = (amount: number, why: string) => { save.money = Math.max(0, save.money - amount); audio.bad(); toast(`${why} Fine: $${amount}.`, 'Safety'); };
+
+// ------------------------------------------------------------------ jobs
+let playing = false, job: { def: JobDef; steps: Step[]; at: number; seed: number; mistakes: number; time: number; late: boolean; warned: number } | null = null, busy = false;
+const step = () => job?.steps[job.at] ?? null;
+function startJob(def: JobDef) {
+  const run = save.runs[def.id] ?? 0, seed = run * 7 + JOBS.indexOf(def) * 101 + 3;
+  job = { def, steps: def.steps(seed), at: 0, seed, mistakes: 0, time: 0, late: false, warned: 0 };
+  $('menu').hidden = true; toast(def.brief, `Dana: ${def.name}`, 9000); if (def.id === 'kick') audio.alarm();
+}
+function dropJob() { job = null; }
+/** The place to go next. A vehicle job points at the vehicle until you are in it. */
+function goal(): P2 | null {
+  const s = step(); if (!s || s.hidden) return null;
+  const v = s.need === 'pickup' ? truck : s.need === 'logger' ? logger : null;
+  return v && hero.car !== v ? v : s.at;
+}
+const ready = (s: Step) => { const v = hero.car; return (s.need === 'any' || (s.need === 'foot' ? !v : v?.id === s.need)) && (s.r === 0 || far(me(), s.at) < s.r); };
+async function advance() {
+  const s = step(); if (!s || !job || busy) return;
+  const mineJob = job;
+  if (s.run) { busy = true; audio.drive(0, false); stopInput(); mineJob.mistakes += await s.run(); busy = false; } else if (s.action) audio.good(); else audio.tap();
+  if (job !== mineJob) return;
+  job.at++;
+  if (job.at < job.steps.length) return;
+  const { def, mistakes } = job, st = E.stars(mistakes), pay = E.payFor(def.pay, mistakes), first = !save.stars[def.id];
+  save.money += pay; save.stars[def.id] = Math.max(save.stars[def.id] ?? 0, st); save.runs[def.id] = (save.runs[def.id] ?? 0) + 1; dropJob(); store(); audio.done();
+  $('win-name').textContent = def.name; $('win-pay').textContent = `$${pay.toLocaleString('en')}`; $('win-lesson').textContent = def.lesson; $('win-stars').innerHTML = starRow(st);
+  $('win-more').textContent = first && done() === JOBS.length ? 'You have done every job in the county. You can repeat any of them with new numbers.' : '';
+  $('win').hidden = false; $('win-ok').focus();
+}
+const starRow = (n: number) => `<span role="img" aria-label="${n} of 3 stars">${[1, 2, 3].map((i) => `<svg viewBox="0 0 24 24" class="${i <= n ? 'lit' : ''}"><path d="M12 2l3 6.6 7.2.8-5.4 4.8 1.6 7.1L12 17.6l-6.4 3.7 1.6-7.1L1.8 9.4 9 8.6z"/></svg>`).join('')}</span>`;
+function act() {
+  if (busy || !playing) return;
+  const s = step();
+  if (s?.action && ready(s)) { void advance(); return; }
+  const n = !hero.car && people.find((q) => far(q, hero) < 3);
+  if (n) { audio.tap(); n.h = Math.atan2(hero.x - n.x, hero.z - n.z); n.wait = 5; n.to = { x: n.x, z: n.z }; toast(n.says[n.line++ % n.says.length], n.name); }
+}
+const me = (): P2 => hero.car ?? hero;
+const closeCar = () => mine.filter((c) => far(c, hero) < c.m.length + 0.9).sort((a, b) => far(a, hero) - far(b, hero))[0] as Car | undefined;
+function ride() {
+  if (busy || !playing) return;
+  const c = hero.car;
+  if (c) {
+    if (Math.abs(c.v) > 4) { toast('Slow down before you get out.'); return; }
+    c.v = 0; hero.car = null; const side = c.m.radius + 0.7;
+    // Step out on the driver's side, or the other one if something is in the way.
+    const out = [1, -1].map((s) => ({ x: c.x + Math.cos(c.h) * side * s, z: c.z - Math.sin(c.h) * side * s })), spot = out.find((o) => !blocked(o.x, o.z, 0.4)) ?? out[0];
+    hero.x = spot.x; hero.z = spot.z; hero.y = height(hero.x, hero.z); hero.h = c.h; hero.stride = 0; audio.bump();
+  } else { const n = closeCar(); if (n) { hero.car = n; look.idle = 9; audio.bump(); } }
+}
+$('act').onclick = act; $('ride').onclick = ride;
+
+// ------------------------------------------------------------------ menus
+const menuOpen = () => !$('menu').hidden || !$('win').hidden;
+function openJobs() {
+  if (busy) return;
+  const list = $('job-list'); list.replaceChildren();
+  JOBS.forEach((d, i) => {
+    const open = i <= done(), li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.className = 'job'; b.disabled = !open;
+    b.innerHTML = '<span><strong></strong><small></small></span><span class="right"></span>';
+    b.querySelector('strong')!.textContent = d.name; b.querySelector('small')!.textContent = open ? `${d.place}, up to $${d.pay.toLocaleString('en')}` : 'Finish the job before this one first';
+    b.querySelector('.right')!.innerHTML = save.stars[d.id] ? starRow(save.stars[d.id]) : '';
+    b.onclick = () => { audio.tap(); startJob(d); }; li.append(b); list.append(li);
+  });
+  $('quit-job').hidden = !job; $('menu').hidden = false; stopInput(); $('menu-close').focus({ preventScroll: true }); $('menu').firstElementChild!.scrollTop = 0;
+}
+const stopInput = () => { keys.clear(); pedal.gas = pedal.brake = false; stick.x = stick.y = 0; };
+$('jobs').onclick = openJobs; $('menu-close').onclick = () => { $('menu').hidden = true; };
+$('quit-job').onclick = () => { dropJob(); $('menu').hidden = true; toast('Job dropped. You can start it again from the list.'); };
+$('home').onclick = () => { // a way back if a vehicle gets stuck
+  hero.car = null; Object.assign(hero, { x: 20, z: 3, y: 0, vy: 0, h: Math.PI }); Object.assign(truck, { x: 14, z: -2, h: -Math.PI / 2, v: 0 }); Object.assign(logger, { x: 46, z: -4, h: -Math.PI / 2, v: 0 }); look.yaw = 0; $('menu').hidden = true;
+};
+$('win-ok').onclick = () => { $('win').hidden = true; if (done() < JOBS.length) openJobs(); };
+const sound = $('sound'); const paintSound = () => { sound.setAttribute('aria-pressed', String(!save.muted)); sound.classList.toggle('off', save.muted); }; audio.muted = save.muted; paintSound();
+sound.onclick = () => { save.muted = !save.muted; audio.start(); audio.mute(save.muted); paintSound(); store(); };
+const full = $('full'); full.hidden = !document.fullscreenEnabled; full.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { full.hidden = true; }); };
+$('play').onclick = () => { audio.start(); audio.tap(); playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (!done()) startJob(JOBS[0]); else toast(done() < JOBS.length ? 'Welcome back. Tap Jobs for the next one.' : 'Welcome back. The whole county is yours.', 'Dana'); };
+if (done()) $('play').textContent = 'Continue';
+
+// ------------------------------------------------------------------ collisions
+function blocked(x: number, z: number, r: number) { return world.boxes.some((b) => Math.abs(x - b.x) < b.hx + r && Math.abs(z - b.z) < b.hz + r) || world.circles.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + r); }
+/** Push a circle out of everything solid. Returns true if it touched something. */
+function solve(p: P2, r: number, self: Car | null): boolean {
+  let hit = false;
+  for (const b of world.boxes) {
+    const dx = p.x - b.x, dz = p.z - b.z, ox = b.hx + r - Math.abs(dx), oz = b.hz + r - Math.abs(dz);
+    if (ox > 0 && oz > 0) { hit = true; if (ox < oz) p.x += Math.sign(dx || 1) * ox; else p.z += Math.sign(dz || 1) * oz; }
+  }
+  const round = (x: number, z: number, cr: number) => { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz) || 0.01, o = cr + r - d; if (o > 0) { hit = true; p.x += (dx / d) * o; p.z += (dz / d) * o; } };
+  for (const c of world.circles) round(c.x, c.z, c.r);
+  // A vehicle is three circles along its length.
+  for (const c of [...mine, ...traffic]) if (c !== self) for (const o of [-1, 0, 1]) round(c.x + Math.sin(c.h) * o * c.m.length * 0.6, c.z + Math.cos(c.h) * o * c.m.length * 0.6, c.m.radius * 0.85);
+  const lim = HALF; if (Math.abs(p.x) > lim || Math.abs(p.z) > lim) { hit = true; p.x = clamp(p.x, -lim, lim); p.z = clamp(p.z, -lim, lim); }
+  return hit;
+}
+
+// ------------------------------------------------------------------ simulation
+function moveCar(c: Car, gas: number, turn: number, dt: number) {
+  const paved = onRoad(c.x, c.z), top = paved ? c.top : c.top * 0.6;
+  if (gas > 0) c.v += (c.v < 0 ? 16 : 8.5 * Math.max(0, 1 - c.v / top)) * gas * dt; else if (gas < 0) c.v += (c.v > 0.5 ? 18 : 6 * Math.max(0, 1 + c.v / 8)) * gas * dt;
+  c.v -= c.v * (gas ? 0.05 : 0.5) * dt + (c.v > top ? (c.v - top) * 1.2 * dt : 0);
+  if (!gas && Math.abs(c.v) < 0.25) c.v = 0;
+  c.steer += (turn * 0.56 / (1 + Math.abs(c.v) * 0.075) - c.steer) * Math.min(1, dt * 7);
+  c.h -= (c.v / (c.m.length * 1.05)) * Math.tan(c.steer) * dt;
+  c.x += Math.sin(c.h) * c.v * dt; c.z += Math.cos(c.h) * c.v * dt;
+  let hit = false;
+  for (const o of [1, -1]) { const q = { x: c.x + Math.sin(c.h) * o * c.m.length * 0.62, z: c.z + Math.cos(c.h) * o * c.m.length * 0.62 }, was = { ...q }; if (solve(q, c.m.radius * 0.85, c)) { hit = true; c.x += q.x - was.x; c.z += q.z - was.z; } }
+  if (hit) { if (Math.abs(c.v) > 5) { audio.bump(); shake = 0.35; } if (Math.abs(c.v) > 16) fine(150, 'You crashed a company vehicle.'); c.v *= Math.abs(c.v) > 5 ? -0.18 : 0.6; }
+  if (!paved && Math.abs(c.v) > 5 && Math.random() < dt * 22) emit(c.x - Math.sin(c.h) * c.m.length * 0.8, c.y + 0.4, c.z - Math.cos(c.h) * c.m.length * 0.8, '#d8b487', 1.7, 0.9, 1.3);
+}
+function poseCar(c: Car, dt: number) {
+  const s = Math.sin(c.h), k = Math.cos(c.h), l = c.m.length * 0.55, w = c.m.radius * 0.7;
+  const f = height(c.x + s * l, c.z + k * l), b = height(c.x - s * l, c.z - k * l), L = height(c.x + k * w, c.z - s * w), R = height(c.x - k * w, c.z + s * w), e = Math.min(1, dt * 10);
+  const road = onRoad(c.x, c.z) ? 0.09 : 0.02;
+  c.y += ((f + b + L + R) / 4 + road - c.y) * e; c.pitch += (-Math.atan2(f - b, 2 * l) - c.pitch) * e; c.roll += (Math.atan2(L - R, 2 * w) - c.roll) * e;
+  c.m.root.position.set(c.x, c.y, c.z); c.m.root.rotation.set(c.pitch, c.h, c.roll, 'YXZ');
+  c.m.body.rotation.z = -c.steer * c.v * 0.006; c.m.body.position.y = Math.abs(c.v) > 1 ? Math.sin(clock * 31) * 0.008 : 0;
+  c.m.wheels.forEach((h, i) => { if (i < 2) h.rotation.y = -c.steer; h.children[0].rotation.x += (c.v * dt) / 0.46; });
+}
+let clock = 0, shake = 0, fineRest = 0, stepAcc = 0, dark = 0;
+
+function simulate(dt: number) {
+  clock += dt; fineRest -= dt; look.idle += look.id >= 0 ? 0 : dt;
+  save.hour = (save.hour + dt / 25) % 24; // a full day lasts ten minutes
+  const live = playing && !busy && !menuOpen();
+  const k = (a: string, b: string) => (keys.has(a) || keys.has(b) ? 1 : 0);
+  const ix = live ? clamp(stick.x + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), -1, 1) : 0, iy = live ? clamp(-stick.y + k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'), -1, 1) : 0;
+
+  const c = hero.car;
+  for (const v of mine) moveCar(v, v === c ? clamp((Math.abs(iy) > 0.35 ? iy : 0) + (live && pedal.gas ? 1 : 0) - (live && pedal.brake ? 1 : 0), -1, 1) : 0, v === c ? ix : 0, dt);
+  if (c) {
+    hero.x = c.x; hero.z = c.z;
+    // The camera swings back behind the vehicle after you stop looking around.
+    if (look.idle > 1 && Math.abs(c.v) > 1.5) look.yaw += wrap(c.h + (c.v < -2 ? 0 : Math.PI) - look.yaw) * Math.min(1, dt * 2.6);
+  } else {
+    const mag = Math.min(1, Math.hypot(ix, iy)), run = mag > 0.92 && !keys.has('ShiftLeft'), speed = mag * (run ? 7.2 : 3.6);
+    if (mag > 0.08) { const s = Math.sin(look.yaw), q = Math.cos(look.yaw), dx = -s * iy + q * ix, dz = -q * iy - s * ix; hero.h += wrap(Math.atan2(dx, dz) - hero.h) * Math.min(1, dt * 12); hero.x += (dx / Math.hypot(dx, dz)) * speed * dt; hero.z += (dz / Math.hypot(dx, dz)) * speed * dt; }
+    solve(hero, 0.35, null);
+    const floor = height(hero.x, hero.z) + (onRoad(hero.x, hero.z) ? 0.09 : 0.02);
+    if (jumpAsked && live && hero.y <= floor + 0.05) hero.vy = 5; hero.vy -= 14 * dt; hero.y += hero.vy * dt; if (hero.y <= floor) { hero.y = floor; hero.vy = 0; }
+    const want = mag > 0.08 ? (run ? 1.25 : 0.65 * mag + 0.2) : 0; hero.stride += (want - hero.stride) * Math.min(1, dt * 9); hero.phase += dt * (want ? (run ? 10.5 : 7.5) : 2);
+    if (want) { stepAcc += dt * (run ? 3.3 : 2.3); if (stepAcc > 1) { stepAcc = 0; audio.step(); } }
+  }
+  jumpAsked = false;
+
+  for (const t of traffic) {
+    const to = LOOP[(t.leg + 1) % 4], ahead = [...mine, ...traffic, hero, ...people].some((o) => { if (o === t) return false; const dx = o.x - t.x, dz = o.z - t.z, f = dx * Math.sin(t.h) + dz * Math.cos(t.h); return f > 0 && f < 15 && Math.abs(dx * Math.cos(t.h) - dz * Math.sin(t.h)) < 2.3; });
+    t.v += ((ahead ? 0 : far(t, to) < 26 ? 5.5 : 12) - t.v) * Math.min(1, dt * (ahead ? 4 : 0.9));
+    if (far(t, to) < 7) t.leg = (t.leg + 1) % 4;
+    const n = LOOP[(t.leg + 1) % 4], d = wrap(Math.atan2(n.x - t.x, n.z - t.z) - t.h), turn = clamp(d, -0.9 * dt * Math.max(0.2, t.v / 6), 0.9 * dt * Math.max(0.2, t.v / 6)); t.h += turn; t.steer = clamp(-d, -0.5, 0.5);
+    t.x += Math.sin(t.h) * t.v * dt; t.z += Math.cos(t.h) * t.v * dt; poseCar(t, dt);
+  }
+  for (const n of people) {
+    const danger = c && Math.abs(c.v) > 3 && far(n, c) < 6.5;
+    if (danger) { const side = Math.sign((n.x - c.x) * Math.cos(c.h) - (n.z - c.z) * Math.sin(c.h)) || 1; n.x += Math.cos(c.h) * side * 7 * dt; n.z -= Math.sin(c.h) * side * 7 * dt; n.dodge = 1; if (fineRest < 0 && far(n, c) < 3.6 && Math.abs(c.v) > 7) { fineRest = 8; fine(200, 'You nearly hit someone.'); } }
+    let moving = 0;
+    if (n.dodge > 0) { n.dodge -= dt; moving = 1.2; }
+    else if (n.wait > 0) { n.wait -= dt; if (n.wait <= 0) { const a = Math.random() * 6.3, q = Math.random() * n.r; n.to = { x: n.home.x + Math.cos(a) * q, z: n.home.z + Math.sin(a) * q }; } }
+    else if (far(n, n.to) < 0.4) n.wait = 2 + Math.random() * 5;
+    else { const d = Math.atan2(n.to.x - n.x, n.to.z - n.z); n.h += wrap(d - n.h) * Math.min(1, dt * 6); n.x += Math.sin(n.h) * 1.3 * dt; n.z += Math.cos(n.h) * 1.3 * dt; moving = 0.55; if (blocked(n.x, n.z, 0.4)) { solve(n, 0.4, null); n.wait = 1; } }
+    n.phase += dt * (moving ? 6.5 : 2); n.p.pose(n.phase, moving); n.p.root.position.set(n.x, height(n.x, n.z) + 0.02, n.z); n.p.root.rotation.y = n.h;
+  }
+
+  // Job progress
+  const s = step();
+  if (job && s && live) {
+    job.time += dt;
+    if (job.def.limit && !job.late && job.time > job.def.limit) { job.late = true; job.mistakes++; toast('You took too long. The kick is bigger now.', 'Lars, driller'); audio.alarm(); }
+    if (job.def.id === 'leak' && job.at <= 1) {
+      const l = leakAt(job.seed); job.warned -= dt;
+      if (far(l, hero) < 130 && Math.random() < dt * 9) emit(l.x + 0.2, 0.9, l.z, '#eef6ea', 1.3, 2.6, 1.6);
+      if (job.at === 1 && c && far(l, c) < 22 && Math.abs(c.v) > 0 && job.warned <= 0) { job.warned = 12; job.mistakes++; c.v = 0; fine(250, 'You drove a hot engine into a gas cloud.'); }
+    }
+    if (!s.action && ready(s)) void advance();
+  }
+
+  for (const v of mine) poseCar(v, dt);
+  const h = hero.p.root;
+  if (c) { const [x, y, z] = c.m.seat; h.position.set(x, y - 0.35, z).applyEuler(c.m.root.rotation).add(c.m.root.position); h.rotation.copy(c.m.root.rotation); hero.p.pose(0, 0, true); }
+  else { h.position.set(hero.x, hero.y, hero.z); h.rotation.set(0, hero.h, 0); hero.p.pose(hero.phase, hero.stride); }
+  for (const m of world.moving) m.tick(clock, dt);
+  const m4 = new T.Matrix4(); puff.forEach((q, i) => { q.life -= dt; q.y += q.up * dt; q.x += dt * 0.8; const f = Math.max(0, q.life / q.max); m4.makeScale(1, 1, 1).scale(new T.Vector3().setScalar(q.life > 0 ? q.size * (1.5 - f) * Math.min(1, f * 3) : 0)).setPosition(q.x, q.y, q.z); puffs.setMatrixAt(i, m4); }); puffs.instanceMatrix.needsUpdate = true;
+  audio.drive(c?.v ?? 0, !!c && live);
+}
+
+// ------------------------------------------------------------------ camera
+const eye = new T.Vector3(20, 4, 10), aim = new T.Vector3();
+function placeCamera(dt: number) {
+  if (!playing) { // slow flight over the field behind the title
+    const a = clock * 0.035 + 2.6; eye.set(PLACES.rig.x + Math.cos(a) * 62, 17 + 5 * Math.sin(clock * 0.1), PLACES.rig.z + Math.sin(a) * 62); eye.y = Math.max(eye.y, height(eye.x, eye.z) + 3);
+    camera.position.copy(eye); camera.lookAt(PLACES.rig.x, 15, PLACES.rig.z); return;
+  }
+  const c = hero.car, target = new T.Vector3(me().x, (c ? c.y : hero.y) + (c ? 2 : 1.6), me().z), dist = c ? c.m.length * 1.4 + 4.2 + Math.abs(c.v) * 0.05 : 4.6;
+  const cp = Math.cos(look.pitch), dir = new T.Vector3(Math.sin(look.yaw) * cp, Math.sin(look.pitch), Math.cos(look.yaw) * cp);
+  // Come closer rather than look through a wall.
+  let d = dist; for (let t = 0.8; t < dist; t += 0.35) { const x = target.x + dir.x * t, y = target.y + dir.y * t, z = target.z + dir.z * t; if (world.boxes.some((b) => y < b.h && Math.abs(x - b.x) < b.hx + 0.25 && Math.abs(z - b.z) < b.hz + 0.25)) { d = Math.max(1.2, t - 0.35); break; } }
+  const want = target.clone().addScaledVector(dir, d); want.y = Math.max(want.y, height(want.x, want.z) + 0.5);
+  const snap = eye.distanceTo(want) > 40 ? 1 : Math.min(1, dt * (d < dist ? 25 : 12)); eye.lerp(want, snap); aim.lerp(target, aim.distanceTo(target) > 30 ? 1 : Math.min(1, dt * 18));
+  shake = Math.max(0, shake - dt); camera.position.copy(eye); if (shake) camera.position.y += Math.sin(clock * 70) * shake * 0.3;
+  camera.lookAt(aim);
+}
+
+// ------------------------------------------------------------------ HUD
+const map = $<HTMLCanvasElement>('map'), mg = map.getContext('2d')!, MS = 260; map.width = map.height = MS;
+const chart = document.createElement('canvas'); chart.width = chart.height = 1000;
+{ const g = chart.getContext('2d')!; g.translate(500, 500); g.fillStyle = '#c99c66'; g.fillRect(-500, -500, 1000, 1000); g.fillStyle = '#d9b27c'; g.fillRect(-HALF, -HALF, HALF * 2, HALF * 2); g.lineCap = 'round'; for (const r of [...ROADS].reverse()) { g.strokeStyle = r.paved ? '#59606c' : '#a87c4c'; g.lineWidth = r.w + 3; g.beginPath(); g.moveTo(r.a.x, r.a.z); g.lineTo(r.b.x, r.b.z); g.stroke(); } g.strokeStyle = '#f7f7f2'; g.lineWidth = 2.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(LINE.x, LINE.from); g.lineTo(LINE.x, LINE.to); g.stroke(); g.setLineDash([]); g.fillStyle = '#3f4650'; for (const b of world.boxes) g.fillRect(b.x - b.hx, b.z - b.hz, b.hx * 2, b.hz * 2); g.fillStyle = '#e9ecef'; for (const b of world.circles) if (b.r > 3) { g.beginPath(); g.arc(b.x, b.z, b.r, 0, 7); g.fill(); } }
+function drawMap() {
+  const p = me(), zoom = hero.car ? 1.15 : 1.7, g = mg, R = MS / 2; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, MS, MS); g.save(); g.beginPath(); g.arc(R, R, R - 3, 0, 7); g.clip(); g.fillStyle = '#c99c66'; g.fillRect(0, 0, MS, MS);
+  g.translate(R, R); g.rotate(look.yaw); g.scale(zoom, zoom); g.translate(-p.x, -p.z); g.drawImage(chart, -500, -500);
+  const dot = (q: P2, c: string, r: number) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(q.x, q.z, (r + 2) / zoom, 0, 7); g.fill(); g.fillStyle = c; g.beginPath(); g.arc(q.x, q.z, r / zoom, 0, 7); g.fill(); };
+  for (const v of mine) if (v !== hero.car) dot(v, v === truck ? '#f26b2b' : '#1f7fc4', 6);
+  g.restore();
+  const t = goal();
+  if (t) { const dx = (t.x - p.x) * zoom, dz = (t.z - p.z) * zoom, a = look.yaw; let x = dx * Math.cos(a) - dz * Math.sin(a), y = dx * Math.sin(a) + dz * Math.cos(a); const l = Math.hypot(x, y), m = R - 16; if (l > m) { x *= m / l; y *= m / l; } g.fillStyle = '#ff3d1f'; g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.arc(R + x, R + y, 9, 0, 7); g.fill(); g.stroke(); }
+  g.save(); g.translate(R, R); g.rotate(look.yaw - (hero.car ? hero.car.h : hero.h) + Math.PI); g.fillStyle = '#17202b'; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -14); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath(); g.fill(); g.stroke(); g.restore();
+  g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.arc(R, R, R - 4, 0, 7); g.stroke();
+}
+const setText = (id: string, v: string) => { const e = $(id); if (e.textContent !== v) e.textContent = v; };
+function hud() {
+  const s = step(), c = hero.car;
+  setText('money', `$${save.money.toLocaleString('en')}`);
+  const hh = Math.floor(save.hour), mm = Math.floor((save.hour % 1) * 6) * 10; setText('time', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
+  setText('speed', c ? `${Math.round(Math.abs(c.v) * 3.6)} km/h` : ''); document.body.classList.toggle('driving', !!c);
+  const t = goal(), dist = t ? Math.round(far(t, me())) : 0;
+  let text = s ? s.text : playing ? 'Free time. Explore, or tap Jobs.' : '';
+  if (s && s.need === 'foot' && c && !s.hidden && far(s.at, c) < 25) text = 'Get out and continue on foot';
+  if (s && (s.need === 'pickup' || s.need === 'logger') && c?.id !== s.need) text = s.need === 'pickup' ? 'Get in the orange pickup' : 'Get in the white and blue logging truck';
+  setText('goal', text); setText('dist', t && dist > 6 ? `${dist} m` : '');
+  const left = job?.def.limit && !job.late ? Math.max(0, Math.ceil(job.def.limit - job.time)) : null; setText('timer', left === null ? '' : `${left} s`);
+  const gas = $('gas-meter'), searching = job?.def.id === 'leak' && job.at === 1; gas.hidden = !searching;
+  if (searching) { const v = Math.round(clamp(100 * (1 - (far(leakAt(job!.seed), me()) - 3) / 60), 0, 100)); setText('gas-value', c ? 'Off in vehicle' : `${v}%`); $('gas-fill').style.width = `${c ? 0 : v}%`; }
+  const talk = !c && people.some((q) => far(q, hero) < 3), a = s?.action && ready(s) ? s.action : talk ? 'Talk' : '';
+  $('act').hidden = !a; if (a) setText('act-label', a); $('act').classList.toggle('talk', a === 'Talk');
+  const near = c ?? closeCar(); $('ride').hidden = !near; if (near) setText('ride-label', c ? 'Get out' : 'Get in');
+  beacon.visible = !!t && playing; if (t) { beacon.position.set(t.x, height(t.x, t.z), t.z); beacon.scale.setScalar(1).setX(1 + 0.08 * Math.sin(clock * 4)).setZ(1 + 0.08 * Math.sin(clock * 4)); }
+}
+
+// ------------------------------------------------------------------ main loop
+let last = 0, frame = 0, slow = 0, saveAt = 0;
+function tick(now: number) {
+  requestAnimationFrame(tick);
+  const raw = Math.min(0.25, (now - last) / 1000), dt = Math.min(0.05, raw); last = now;
+  if (document.hidden) return;
+  if (!busy) simulate(dt);
+  placeCamera(dt);
+  dark = world.setTime(save.hour, new T.Vector3(me().x, 0, me().z).lerp(new T.Vector3(PLACES.rig.x, 0, PLACES.rig.z), playing ? 0 : 1));
+  const c = hero.car; lamp.intensity = c ? dark * 160 : 0; if (c) { lamp.position.set(c.x + Math.sin(c.h) * 3, c.y + 1.4, c.z + Math.cos(c.h) * 3); lamp.target.position.set(c.x + Math.sin(c.h) * 20, c.y, c.z + Math.cos(c.h) * 20); }
+  if (frame % 2 === 0) { hud(); if (playing) drawMap(); }
+  // Keep it smooth on slower phones: lower the resolution first, then drop shadows. Must come before drawing, because resizing clears the screen.
+  if (frame > 60 && !busy) { slow = raw > 0.034 ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 50) { slow = 0; if (ratio > 0.8) { ratio = Math.max(0.75, ratio - 0.3); resize(); } else if (renderer.shadowMap.enabled) { world.sun.castShadow = false; } } }
+  if (!busy || frame % 6 === 0) renderer.render(scene, camera);
+  frame++;
+  if (now > saveAt) { saveAt = now + 5000; if (playing) store(); }
+}
+requestAnimationFrame(tick);
+addEventListener('pagehide', store);
+$('loading').remove();
+// Used by the automated play test.
+Object.assign(window, { __game: { hero, truck, logger, save, look, traffic, people, info: () => ({ job: job && { id: job.def.id, at: job.at, seed: job.seed, mistakes: job.mistakes, step: step() }, busy, ratio, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), sim: (s: number) => { for (let i = 0; i < s * 30; i++) if (!busy) simulate(1 / 30); hud(); } } });

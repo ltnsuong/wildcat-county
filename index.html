@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Wildcat County</title>
+<meta name="claude:search" content="A 3D open-world game about working as a petroleum engineer. The player walks and drives around a desert oil field with a drilling rig, pumpjacks, tanks and a village, and does jobs such as fixing a pump, logging a well, finding a gas leak and controlling a kick. Third-person view, low-poly look, touch controls for phones and keyboard for computers. An open-world driving and job simulator.">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="touch"></div>
+<div id="stick"><i id="knob"></i></div>
+
+<div id="hud">
+  <canvas id="map" role="img" aria-label="Map of the area around you"></canvas>
+  <div id="mission"><p><span id="goal"></span> <b id="dist"></b> <b id="timer"></b></p>
+    <div id="gas-meter" hidden><span>Gas detector</span><div><i id="gas-fill"></i></div><b id="gas-value"></b></div></div>
+  <div id="wallet"><b id="money"></b><span id="time"></span></div>
+  <div id="tools">
+    <button id="jobs" type="button" class="btn">Jobs</button>
+    <button id="sound" type="button" class="icon" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="wave" d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12"/></svg></button>
+    <button id="full" type="button" class="icon" aria-label="Full screen"><svg viewBox="0 0 24 24"><path class="wave" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+  </div>
+  <p id="speed"></p>
+  <div id="buttons">
+    <button id="act" type="button" hidden><span id="act-label"></span></button>
+    <button id="ride" type="button" hidden><span id="ride-label"></span></button>
+    <button id="jump" type="button">Jump</button>
+    <button id="brake" type="button">Brake</button>
+    <button id="gas" type="button">Gas</button>
+  </div>
+  <p id="toast" aria-live="polite"></p>
+</div>
+
+<div id="title">
+  <h1>Wildcat County</h1>
+  <p>You are the new petroleum engineer. Drive the field, fix what breaks, and keep the wells under control.</p>
+  <button id="play" type="button" class="btn main big">Play</button>
+  <p class="keys"><span class="for-touch">Left thumb moves. Right thumb looks around. Best with the phone on its side.</span><span class="for-mouse">W A S D to move or drive, drag to look, F to get in or out, E to act, Space to jump, J for jobs.</span></p>
+</div>
+<div id="menu" class="shade" hidden><section class="panel" role="dialog" aria-modal="true" aria-label="Jobs"><h2>Jobs</h2><ul id="job-list"></ul>
+  <div class="row"><button id="menu-close" type="button" class="btn main">Close</button><button id="home" type="button" class="btn">Back to camp</button><button id="quit-job" type="button" class="btn" hidden>Drop this job</button></div></section></div>
+<div id="win" class="shade" hidden><section class="panel win" role="dialog" aria-modal="true" aria-label="Job done"><h2>Job done</h2><p id="win-name"></p><div id="win-stars"></div><p id="win-pay"></p><p id="win-lesson"></p><p id="win-more"></p><button id="win-ok" type="button" class="btn main">Continue</button></section></div>
+<p id="loading">Building the oil field…</p>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
