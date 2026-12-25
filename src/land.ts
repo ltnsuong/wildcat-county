@@ -24,7 +24,7 @@ export type BuildId = 'tanks' | 'homes' | 'crew' | 'refinery' | 'school' | 'hosp
 /** `after`: contracts finished before it can be built. */
 export const BUILDS: Record<BuildId, { name: string; does: string; cost: number; after: number; max: number }> = {
   tanks: { name: 'Storage tanks', does: 'Room for 50% more in the tanks', cost: 900, after: 0, max: 99 }, homes: { name: 'Homes', does: 'Wells produce 6% more', cost: 1000, after: 1, max: 99 },
-  crew: { name: 'Field crew', does: 'Collects from one more area by itself', cost: 2600, after: 2, max: 6 }, refinery: { name: 'Refinery', does: 'Turns spare crude oil into fuel', cost: 3000, after: 3, max: 99 },
+  crew: { name: 'Field crew', does: 'Repairs broken wells by itself, faster with each level', cost: 2600, after: 2, max: 6 }, refinery: { name: 'Refinery', does: 'Turns spare crude oil into fuel', cost: 3000, after: 3, max: 99 },
   school: { name: 'School', does: 'You gain 10% more experience', cost: 1800, after: 4, max: 99 }, hospital: { name: 'Hospital', does: '15% fewer breakdowns', cost: 2200, after: 5, max: 6 },
   park: { name: 'Park', does: 'Clients pay 3% more', cost: 1500, after: 5, max: 99 }, lng: { name: 'LNG plant', does: 'Turns spare gas into LNG', cost: 5000, after: 6, max: 99 },
   hotel: { name: 'Hotel', does: 'Clients pay 5% more', cost: 3600, after: 7, max: 99 }, airport: { name: 'Airport', does: 'Clients come back sooner and pay 4% more', cost: 6000, after: 8, max: 99 },
@@ -43,7 +43,7 @@ export interface Land {
 export const AREAS = 6, PER = 4, FINISH = 12;
 const blank = (): Plot => ({ s: 0, p: 'oil', size: 1, lv: 0, ready: 0 });
 /** The first contracts of every country lead through all it has to offer. */
-const FIRST: Omit<Contract, 'n'>[] = [{ k: 'found', need: 1 }, { k: 'wells', need: 1 }, { k: 'sales', need: 2 }, { k: 'level', need: 3 }, { k: 'build', b: 'homes', need: 1 }, { k: 'wells', need: 3 }, { k: 'areas', need: 2 }, { k: 'build', b: 'refinery', need: 1 }, { k: 'sales', need: 12 }, { k: 'level', need: 5 }, { k: 'wells', need: 6 }, { k: 'build', b: 'airport', need: 1 }];
+const FIRST: Omit<Contract, 'n'>[] = [{ k: 'found', need: 1 }, { k: 'wells', need: 1 }, { k: 'sales', need: 2 }, { k: 'level', need: 3 }, { k: 'build', b: 'homes', need: 1 }, { k: 'wells', need: 3 }, { k: 'areas', need: 2 }, { k: 'build', b: 'refinery', need: 1 }, { k: 'sales', need: 18 }, { k: 'level', need: 5 }, { k: 'wells', need: 6 }, { k: 'build', b: 'airport', need: 1 }];
 export function makeLand(i: number, now = Date.now()): Land {
   const l: Land = { i, plots: Array.from({ length: AREAS * PER }, blank), areas: 1, b: {}, stock: { oil: 0, gas: 0, fuel: 0, lng: 0 }, plant: { fuel: 0, lng: 0 }, order: {}, count: { sales: 0, games: 0, earned: 0, repairs: 0 }, open: [], next: 0, won: 0, seen: now, owed: 0 };
   while (l.open.length < 3) l.open.push(contract(l)); return l;
@@ -56,7 +56,7 @@ export function contract(l: Land): Contract {
   const r = rng(l.i * 131 + n * 17), ks: Goal[] = ['sales', 'levels', 'games', 'earned', 'build', 'repairs']; if (l.areas < AREAS) ks.push('areas'); let k = ks[(n + Math.floor(r() * 2)) % ks.length];
   if (l.open.some((o) => o.k === k)) k = ks.find((x) => !l.open.some((o) => o.k === x))!;
   if (k === 'build') { const can = BUILD_IDS.filter((b) => BUILDS[b].after <= l.won && lv(l, b) < BUILDS[b].max), b = can[Math.floor(r() * can.length)]; return { k, b, need: lv(l, b) + 1, n }; }
-  const more = Math.floor((n - 12) / 6); return { k, n, need: { sales: l.count.sales + 6 + more, levels: total(l) + 3, games: l.count.games + 2, earned: Math.round(l.count.earned + 5000 * scale(l.i) * (1 + more * 0.3)), repairs: l.count.repairs + 2, areas: l.areas + 1 }[k as 'sales'] };
+  const more = Math.floor((n - 12) / 6); return { k, n, need: { sales: l.count.sales + 12 + more * 2, levels: total(l) + 3, games: l.count.games + 2, earned: Math.round(l.count.earned + 5000 * scale(l.i) * (1 + more * 0.3)), repairs: l.count.repairs + 2, areas: l.areas + 1 }[k as 'sales'] };
 }
 export const progress = (l: Land, c: Contract) => Math.min(c.need, { found: l.plots.filter((p) => p.s === 1 || p.s === 2).length, wells: wells(l).length, level: best(l), sales: l.count.sales, areas: l.areas, build: c.b ? lv(l, c.b) : 0, games: l.count.games, earned: l.count.earned, levels: total(l), repairs: l.count.repairs }[c.k]);
 export const says = (c: Contract) => ({ found: 'Find oil or gas', wells: `Have ${c.need} producing ${c.need === 1 ? 'well' : 'wells'}`, level: `Upgrade a well to level ${c.need}`, sales: `Sell to ${c.need} clients`, areas: `Open ${c.need} areas`, build: c.b ? (c.need > 1 ? `${BUILDS[c.b].name} level ${c.need}` : `Build: ${BUILDS[c.b].name}`) : '', games: `Win ${c.need} games here`, earned: 'Earn money here', levels: `Reach ${c.need} well levels in total`, repairs: `Repair ${c.need} breakdowns` })[c.k];
@@ -82,18 +82,27 @@ export const makes = (l: Land, g: Good) => (g === 'fuel' ? lv(l, 'refinery') > 0
 export const worth = (l: Land, g: Good) => { const o = l.order[g]; return o ? round(o.need * PRICE[g] * scale(l.i) * payFactor(l) * (o.rush > 0 ? 2 : 1)) : 0; };
 export function newOrder(l: Land, g: Good, r = Math.random) {
   const rate = g === 'fuel' || g === 'lng' ? plantRate(l, g) : l.plots.filter((p) => p.p === g).reduce((a, p) => a + flowRate(l, { ...p, broken: false }), 0);
+  // Automatic products get smaller orders, more often
   if (l.count.sales < 2) { l.order[g] = { need: 30 + l.count.sales * 10, rush: 0 }; return; } // the first clients want little
-  l.order[g] = { need: Math.max(20, Math.min(Math.floor((store(l) * 0.7) / 10) * 10, Math.round((rate * (35 + r() * 50)) / 10) * 10)), rush: l.count.sales > 3 && r() < 0.22 ? 100 : 0 };
+  l.order[g] = { need: Math.max(20, Math.min(Math.floor((store(l) * 0.7) / 10) * 10, Math.round((rate * (autoSells(l, g) ? 16 + r() * 14 : 35 + r() * 50)) / 10) * 10)), rush: l.count.sales > 3 && r() < 0.22 ? 100 : 0 };
 }
-/** Time passes. Away from home, the crew keeps collecting, so nothing is lost. */
+/** From this level on, a well or plant sends its goods to the tanks by itself, and its product sells itself. */
+export const AUTO = 2;
+export const autoPlant = (l: Land, g: 'fuel' | 'lng') => lv(l, g === 'fuel' ? 'refinery' : 'lng') >= AUTO;
+export const autoSells = (l: Land, g: Good) => (g === 'fuel' || g === 'lng' ? autoPlant(l, g) : l.plots.some((p) => p.s === 2 && p.p === g && p.lv >= AUTO));
+/** Dollars per second from everything that is automatic. */
+export const autoIncome = (l: Land) => (l.plots.reduce((a, p) => a + (p.lv >= AUTO ? flowRate(l, p) * PRICE[p.p] : 0), 0) + (['fuel', 'lng'] as const).reduce((a, g) => a + (autoPlant(l, g) ? plantRate(l, g) * PRICE[g] : 0), 0)) * scale(l.i) * payFactor(l);
+/** While the player is away, automatic sales go on for two hours, but at a fifth of the speed. */
+export const AWAY = { seconds: 7200, share: 0.2 };
+/** Time passes in the fields and plants. */
 export function run(l: Land, dt: number) {
   l.plots.forEach((p) => { if (p.s === 2) p.ready = Math.min(Math.max(p.ready, pileCap(l, p)), p.ready + flowRate(l, p) * dt); });
-  const cap = store(l); for (let a = 0; a < Math.min(l.areas, lv(l, 'crew')); a++) for (const p of l.plots.slice(a * PER, a * PER + PER)) if (p.s === 2) { const n = Math.min(p.ready, cap - l.stock[p.p]); if (n > 0) { p.ready -= n; l.stock[p.p] += n; } }
-  for (const [g, from] of [['fuel', 'oil'], ['lng', 'gas']] as const) { const spare = Math.max(0, l.stock[from] - (l.order[from]?.need ?? 0)), n = Math.max(0, Math.min(plantCap(l, g) - l.plant[g], plantRate(l, g) * dt, spare / 1.3)); l.plant[g] += n; l.stock[from] -= n * 1.3; if (lv(l, 'crew') > 2) { const m = Math.min(l.plant[g], cap - l.stock[g]); if (m > 0) { l.plant[g] -= m; l.stock[g] += m; } } }
+  // A plant takes what no client is waiting for, and always up to 40% of the new oil or gas, so that automatic sales cannot starve it
+  for (const [g, from] of [['fuel', 'oil'], ['lng', 'gas']] as const) { const flow = l.plots.reduce((a, p) => a + (p.p === from ? flowRate(l, p) : 0), 0), spare = Math.max(0, l.stock[from] - (l.order[from]?.need ?? 0), Math.min(l.stock[from], flow * 0.4 * dt)), n = Math.max(0, Math.min(plantCap(l, g) - l.plant[g], plantRate(l, g) * dt, spare / 1.3)); l.plant[g] += n; l.stock[from] -= n * 1.3; }
   for (const g of GOODS_LIST) { if (makes(l, g) && !l.order[g]) newOrder(l, g); const o = l.order[g]; if (o?.rush) o.rush = Math.max(0, o.rush - dt); }
 }
-/** Back after a break of up to eight hours. A finished country also owes you a share of its profit. */
-export function away(l: Land, seconds: number) { const s = Math.min(28800, Math.max(0, seconds)); for (let k = 0; k < 24; k++) run(l, s / 24); if (finished(l)) l.owed = Math.min(royalty(l) * 480, l.owed + (royalty(l) * s) / 60); }
+/** Back after a break of up to eight hours. Automatic sales went on, and a finished country also owes you a share of its profit. */
+export function away(l: Land, seconds: number) { const s = Math.min(28800, Math.max(0, seconds)); for (let k = 0; k < 24; k++) run(l, s / 24); const a = autoIncome(l) * AWAY.share; l.owed = Math.max(l.owed, Math.min(royalty(l) * 480 + a * AWAY.seconds, l.owed + (royalty(l) * s) / 60 + a * Math.min(s, AWAY.seconds))); }
 /** Dollars per minute. */
 export const royalty = (l: Land) => (finished(l) ? 40 * scale(l.i) * (1 + l.won * 0.03) : 0);
 export function collect(l: Land, k: number) { const p = l.plots[k], n = Math.floor(Math.min(p.ready, store(l) - l.stock[p.p])); if (n < 1) return 0; p.ready -= n; l.stock[p.p] += n; return n; }

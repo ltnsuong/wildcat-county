@@ -23,11 +23,12 @@ export interface Shop {
   deal(p: Product): Deal | null; clients(): Product[]; ready(s: Source): number; stock(p: Product): number;
   /** Moves what is waiting at a source into the tanks. Returns how much fitted. */
   collect(s: Source): number; sell(p: Product): number;
-  act(what: 'do' | 'puzzle' | 'steps' | 'leave' | 'world' | 'games'): void; badge(): string; rank(): string;
+  act(what: 'do' | 'puzzle' | 'steps' | 'leave' | 'world' | 'games'): void; badge(): string; rank(): string; cap(o: Source): number; auto(p: Product): boolean; up(p: Product): number; upCost(p: Product): number; upgrade(p: Product): void;
   screen(x: number, y: number, z: number): { x: number; y: number; ok: boolean }; calm: boolean;
 }
 const num = (n: number) => Math.floor(n).toLocaleString('en-US');
 export const GLOBE = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="#2f9fe0"/><path d="M10 13q9-8 17-6l-2 8-8 3 2 7-6 5-8-5q0-7 5-12zM29 22l10-3 4 6-4 10-9 5-3-9z" fill="#58b34b"/></svg>', PAD = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 13h20a12 12 0 0 1 12 14c-1 9-8 12-13 5H15C10 39 3 36 2 27a12 12 0 0 1 12-14z" fill="#8a5cf0"/><path d="M14 18v10M9 23h10" stroke="#fff" stroke-width="4"/><circle cx="33" cy="20" r="3" fill="#ffd23c"/><circle cx="37" cy="26" r="3" fill="#ff7a5c"/></svg>', LIST = '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="5" width="32" height="38" rx="5" fill="#f0a01e"/><path d="M15 16h18M15 24h18M15 32h11" stroke="#fff" stroke-width="4"/></svg>';
+export const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 10h-5v8H8v-8H3z" fill="#fff"/></svg>';
 export const side = (list: [string, string, string][]) => `<nav class="side">${list.map(([d, i, t]) => `<button data-do="${d}">${i}<b>${t}</b></button>`).join('')}</nav>`;
 
 export function makeTown(s: Shop, vale: Vale) {
@@ -37,7 +38,9 @@ export function makeTown(s: Shop, vale: Vale) {
   const b = makeBoard(root, { screen: s.screen, calm: s.calm, origin: vale.world, dist: () => (innerWidth < innerHeight ? (s.clients().length > 3 ? 62 : 56) : 50), click: (k, id, from) => pick[k](id, from),
     clamp(goal) { const f = far(), a = vale.has('airport'); goal.x = Math.min(88, Math.max(f ? -240 : a ? -150 : -58, goal.x)); goal.z = Math.min(f && goal.x < -150 ? 185 : 48, Math.max(-44, goal.z)); } }), { q, tip, fly, bump } = b;
   const store = (p: Product) => q(`.store[data-p="${p}"]`);
+  const sale = (p: Product, from: DOMRect, quiet: boolean) => { if (!vale.serve(p)) return 0; const pay = s.sell(p), e = b.pins.get(`client:${p}`)?.getBoundingClientRect() ?? from; fly(store(p).getBoundingClientRect(), e, icon(p), quiet ? 2 : 5, () => { if (!quiet) play.coin(); fly(e, q('#t-coins').getBoundingClientRect(), COIN, quiet ? 3 : 7, () => { bump(q('#t-coins')); if (!quiet) play.coin(); }); }); return pay; };
   const pick: Record<string, (id: string, from: DOMRect) => void> = {
+    up(id) { s.upgrade(id as Product); },
     source(id, from) {
       const o = SOURCES.find((x) => x.id === id)!, n = s.collect(o); if (!n) { play.no(); tip(`Your ${PRODUCTS[o.p].label} tanks are full. Sell some first.`); return; }
       play.pop(2); vale.empty(o.id); fly(from, store(o.p).getBoundingClientRect(), icon(o.p), 5, () => { bump(store(o.p)); play.coin(); }); helped |= 1;
@@ -46,8 +49,7 @@ export function makeTown(s: Shop, vale: Vale) {
       const p = id as Product, o = s.deal(p), c = PRODUCTS[p], name = PEOPLE[c.who].name;
       if (!o) { play.talk(); tip(`${name}: I would like to buy ${c.label}. Can you make some?`); return; }
       if (o.have < o.need) { play.talk(); tip(`${name}: ${o.ask} I need ${num(o.need - o.have)} more ${c.unit}. ${p === 'fuel' ? 'The refinery uses crude oil that is not promised to Marta.' : ''}`); return; }
-      if (!vale.serve(p)) return; const pay = s.sell(p), e = b.pins.get(`client:${p}`)?.getBoundingClientRect() ?? from;
-      fly(store(p).getBoundingClientRect(), e, icon(p), 5, () => { play.coin(); fly(e, q('#t-coins').getBoundingClientRect(), COIN, 7, () => { bump(q('#t-coins')); play.coin(); }); }); helped |= 2; tip(`${name} paid $${num(pay)}. Thank you!`, 2600);
+      const pay = sale(p, from, false); if (!pay) return; helped |= 2; tip(`${name} paid $${num(pay)}. Thank you!`, 2600);
     },
     task() { const t = s.task(); if (!t) return; const no = s.short(t); if (no) { play.no(); tip(no); } else s.act('do'); },
     store(id) { if (id === 'clients') { b.look(MARKET.x + 4, 15); return; } const o = SOURCES.filter((x) => x.p === id).sort((a, c) => s.ready(c) - s.ready(a))[0]; b.look(o.x, o.z + 4); },
@@ -57,11 +59,15 @@ export function makeTown(s: Shop, vale: Vale) {
     get on() { return b.on; }, get view() { return b.view; }, tip,
     show(v: boolean) { b.show(v); vale.big(v); },
     home() { const made = SOURCES.some((o) => s.ready(o) > 0); b.look(MARKET.x + (s.clients().length > 3 ? 7 : made ? 13 : 1), innerWidth < innerHeight ? 4 : 8.5, true); },
+    /** Automatic work: the goods still fly to the tanks and the client still pays, but nobody has to tap. */
+    bring(o: Source) { if (!store(o.p) || !s.collect(o)) return; vale.empty(o.id); const p = s.screen(vale.world.x + o.x, 3, vale.world.z + o.z); if (p.ok && p.x > 0 && p.x < innerWidth && p.y > 50 && p.y < innerHeight) fly(new DOMRect(p.x - 17, p.y - 17, 34, 34), store(o.p).getBoundingClientRect(), icon(o.p), 2, () => bump(store(o.p))); },
+    serve(p: Product) { if (store(p) && vale.guest(p)) sale(p, store(p).getBoundingClientRect(), true); },
     /** Runs after the camera has moved, so that the bubbles stay in place. */
     draw(dt: number) {
       if (!b.on) return; b.begin(dt);
-      for (const o of SOURCES) { const n = s.ready(o); if (n >= o.cap * 0.2) b.pin(`source:${o.id}`, n >= o.cap ? 'give full' : 'give', `${icon(o.p)}<b>${num(n)}</b>`, `Collect ${num(n)} ${PRODUCTS[o.p].unit} of ${PRODUCTS[o.p].label}`, o.x, 3.4, o.z); }
-      for (const p of s.clients()) { const c = vale.guest(p); if (!c) continue; const o = s.deal(p), ok = !!o && o.have >= o.need, w: Who = PRODUCTS[p].who; b.pin(`client:${p}`, ok ? 'buy ok' : 'buy', `<i class="face">${portrait(w)}</i>${icon(p)}<b>${!o ? 'Wanted' : ok ? `$${num(o.pay)}` : `${num(o.have)}/${num(o.need)}`}</b>${o && !ok ? `<em style="--f:${Math.round((o.have / o.need) * 20) * 5}%"></em>` : ''}`, `${PEOPLE[w].name} wants ${PRODUCTS[p].label}${ok ? ', ready to sell' : ''}`, c.x, 5.4, c.z); }
+      for (const o of SOURCES) { const n = s.ready(o), c = s.cap(o); if (!s.auto(o.p) && n >= c * 0.2) b.pin(`source:${o.id}`, n >= c ? 'give full' : 'give', `${icon(o.p)}<b>${num(n)}</b>`, `Collect ${num(n)} ${PRODUCTS[o.p].unit} of ${PRODUCTS[o.p].label}`, o.x, 3.4, o.z); }
+      for (const p of s.clients()) if (s.deal(p)) { const o = SOURCES.find((x) => x.p === p)!, n = s.up(p); b.pin(`up:${p}`, s.coins() >= s.upCost(p) ? 'up can' : 'up', `${ARROW}<b>${n > 1 ? n : 'Auto'}</b>`, `${PRODUCTS[p].label}, level ${n}, upgrade`, o.fx - 3, 0.5, o.fz + 5); }
+      for (const p of s.clients()) { const c = vale.guest(p); if (!c) continue; const o = s.deal(p), ok = !!o && o.have >= o.need, w: Who = PRODUCTS[p].who; b.pin(`client:${p}`, ok ? 'buy ok' : 'buy', `<i class="face">${portrait(w)}</i>${icon(p)}<b>${!o ? 'Wanted' : ok ? `$${num(o.pay)}` : `${num(o.have)}/${num(o.need)}`}</b>${o && !ok ? `<em style="--f:${Math.round((o.have / o.need) * 20) * 5}%"></em>` : ''}${o && s.auto(p) ? '<u class="auto">Automatic</u>' : ''}`, `${PEOPLE[w].name} wants ${PRODUCTS[p].label}${ok ? ', ready to sell' : ''}`, c.x, 5.4, c.z); }
       const t = s.task(); if (t && !s.short(t)) b.pin('task:x', 'must', HAMMER, t.title, t.at.x, 7, t.at.z);
       b.end();
       const made = s.clients().filter((p) => s.deal(p)), key = [t?.id, t && s.short(t), s.level(), made.join()].join('|');
@@ -69,7 +75,7 @@ export function makeTown(s: Shop, vale: Vale) {
         q('.stores').innerHTML = made.length ? `<button class="store" data-pin="store:clients" aria-label="Go to the clients"><svg viewBox="0 0 48 46" class="prod" aria-hidden="true"><circle cx="17" cy="14" r="8" fill="#7a3f8c"/><path d="M3 41c0-20 28-20 28 0z" fill="#7a3f8c"/><circle cx="34" cy="17" r="7" fill="#e8503a"/><path d="M27 41c0-6-1-11-3-14 10-5 21 0 21 14z" fill="#e8503a"/></svg><b>Clients</b></button>${made.map((p) => `<button class="store" data-p="${p}" data-pin="store:${p}" aria-label="${PRODUCTS[p].label} in the tanks">${icon(p)}<b></b></button>`).join('')}` : '';
         q('.nowbar').innerHTML = `${t ? `<div class="now"><div class="face">${portrait(t.before[0].who)}</div><div><b>${t.title}</b><p class="cost">${no || `${t.stars} ${STAR}${t.coins ? ` $${num(s.cost(t))} ${COIN}` : ''}`}</p></div>${no ? '' : '<button class="go" data-do="do">Do it</button>'}</div>` : ''}${t ? '' : `<button class="go" data-do="world" style="flex:1">Travel to the next country</button>`}<button class="go puz${no ? '' : ' plain'}" data-do="puzzle">Puzzle<br>${s.level()}</button>`; }
       b.text([['#t-stars b', num(s.stars())], ['#t-coins b', `$${num(s.coins())}`], ['.lv', s.badge()], ...made.map((p): [string, string] => [`.store[data-p="${p}"] b`, num(s.stock(p))])]);
-      b.hint(!made.length ? (t?.chapter === 0 && s.short(t) === '' ? 'Marta is waiting for oil. Tap Do it to take the next step.' : '') : !(helped & 1) && SOURCES.some((o) => s.ready(o) >= o.cap * 0.2) ? 'The wells are producing. Tap the barrels to collect them.' : !(helped & 2) && made.some((p) => s.deal(p)!.have >= s.deal(p)!.need) ? 'A client is happy to pay. Tap the green bubble to sell.' : '');
+      b.hint(!made.length ? (t?.chapter === 0 && s.short(t) === '' ? 'Marta is waiting for oil. Tap Do it to take the next step.' : '') : !(helped & 1) && SOURCES.some((o) => !s.auto(o.p) && s.ready(o) >= s.cap(o) * 0.2) ? 'The wells are producing. Tap the barrels to collect them.' : !(helped & 2) && made.some((p) => s.deal(p)!.have >= s.deal(p)!.need) ? 'A client is happy to pay. Tap the green bubble to sell.' : made.every((p) => !s.auto(p)) && made.some((p) => s.coins() >= s.upCost(p)) ? 'Tap a green Auto button. An upgraded product sells by itself.' : '');
     },
   };
 }
