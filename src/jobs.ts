@@ -1,10 +1,12 @@
 import * as E from './eng';
-import { ask, cardPicture, chokePanel, killWell, logWell, order } from './panels';
-import { LINE, PLACES, type P2 } from './world';
+import { ask, cardPicture, hydratePicture, chokePanel, killWell, logWell, order } from './panels';
+import { BERTH, DELTA, DOCK, ECHO, LINE, PAD, PLACES, SEA, type P2 } from './world';
 
-export type Need = 'foot' | 'pickup' | 'logger' | 'any';
+export type Need = 'foot' | 'pickup' | 'logger' | 'boat' | 'heli' | 'any';
 export interface Step {
   text: string; at: P2; r: number; need: Need;
+  /** Height of the place, if it is not on the ground. */
+  y?: number;
   /** Label for the action button. Without one, arriving is enough. */
   action?: string;
   /** Hide the marker, for searches. */
@@ -16,10 +18,19 @@ export interface JobDef {
   id: string; name: string; place: string; pay: number; brief: string; lesson: string;
   /** Seconds before the job counts as late. */
   limit?: number;
+  /** Step at which the clock starts. */
+  clockFrom?: number;
+  offshore?: boolean;
   steps(seed: number): Step[];
 }
 const near = (p: P2, dx: number, dz: number): P2 => ({ x: p.x + dx, z: p.z + dz });
 export const leakAt = (seed: number): P2 => { const r = E.rng(seed + 31)(); return { x: LINE.x, z: r < 0.3 ? 70 - r * 100 : -10 - ((r - 0.3) / 0.7) * 130 }; };
+
+/** Where the person in the water is. */
+export const swimmerAt = (seed: number): P2 => { const r = E.rng(seed + 5), a = r() * 6.28; return { x: -430 + Math.cos(a) * 70, z: 110 + Math.sin(a) * 90 }; };
+const inBoat: Step = { text: 'Get in the crew boat at the harbour pier', at: DOCK, r: 0, need: 'boat', y: 0 };
+const sorted = <T extends { label: string }>(o: T[]) => o.sort((a, b) => a.label.localeCompare(b.label, 'en', { numeric: true }));
+const n0 = (v: number) => v.toLocaleString('en');
 
 const FAULT = {
   full: { name: 'Nothing, the pump is full', why: 'A full pump draws a complete box. This card is missing a piece.' },
@@ -102,6 +113,74 @@ export const JOBS: JobDef[] = [
       return [
         { text: 'Get to the drilling rig, fast', at: near(PLACES.rig, 14, 13), r: 14, need: 'any' },
         { text: 'Run to the white cabin', at: near(PLACES.rig, 6.7, 11), r: 3, need: 'foot', action: 'Take over', run },
+      ];
+    },
+  },
+  {
+    id: 'fill', offshore: true, name: 'Fill the space', place: 'Platform Delta', pay: 1600, brief: 'Reservoir pressure under platform Delta is falling. Go out by boat or helicopter and set the water injection.',
+    lesson: 'Oil shrinks on its way up, so the space it leaves in the rock is bigger than the oil in the tank.',
+    steps: (seed) => {
+      const v = E.makeVoidage(seed), right = E.round50(E.injectionRate(v)), low = E.round50(v.oil + v.water), high = E.round50(right * 1.35), door = { x: DELTA.x - 2.6, z: DELTA.z - 8 };
+      return [
+        { text: 'Go to platform Delta by boat or helicopter', at: BERTH.delta, r: 48, need: 'any', y: SEA },
+        { text: 'Go to the blue control room door on the main deck', at: door, r: 2.6, need: 'foot', y: 11, action: 'Go in', run: async () => {
+          let m = await ask('How much water do we inject?', 'Replace the space that the produced fluids left. Injection = (oil × Bo + water × Bw) ÷ Bw.', sorted([
+            { label: `${n0(low)} m³/day`, why: 'That only adds up the surface volumes. Each cubic metre of oil took up more room in the reservoir, so pressure would keep falling.' },
+            { label: `${n0(right)} m³/day`, ok: true, why: 'Right. That replaces the full reservoir volume, so the pressure holds.' },
+            { label: `${n0(high)} m³/day`, why: 'Too much. The pressure would climb, and you risk fracturing the rock and pushing water straight to the producers.' }]), undefined,
+            [['Oil', `${n0(v.oil)} m³/day`], ['Water', `${n0(v.water)} m³/day`], ['Oil factor Bo', v.bo.toFixed(2)], ['Water factor Bw', v.bw.toFixed(2)]]);
+          m += await ask('Which well takes the water?', 'The field is a dome, with oil at the top and water below.', [
+            { label: 'The one at the top of the dome', why: 'That puts water into the best oil and floods the producers around it.' },
+            { label: 'The one on the edge, just below the oil', ok: true, why: 'Right. Water from the edge pushes the oil up towards the producers.' },
+            { label: 'The one in the sand above the seal', why: 'That sand is not connected to the oil. The pressure in our reservoir would not change.' }]);
+          return m;
+        } },
+      ];
+    },
+  },
+  {
+    id: 'ice', offshore: true, name: 'Ice in the pipe', place: 'Platform Echo', pay: 1900, brief: 'The gas line from platform Echo has stopped flowing. Echo has no helideck, so take the boat.',
+    lesson: 'Never melt a hydrate plug from one side. It can shoot down the pipe like a bullet.',
+    steps: (seed) => {
+      const g = E.makeGasLine(seed), th = E.hydrateTemp(g.bar), right = E.methanolDose(g), weak = E.methanolDose(g, 0) - 2;
+      return [
+        inBoat, { text: 'Sail to the red platform, Echo', at: BERTH.echo, r: 13, need: 'boat', y: SEA },
+        { text: 'Climb the stairs to the white control panel', at: { x: ECHO.x + 2.5, z: ECHO.z + 4 }, r: 2.4, need: 'foot', y: 8, action: 'Read panel', run: async () => {
+          let m = await ask('What is blocking the line?', 'The wells make dry gas and a little water. The line runs along the cold sea floor.', [
+            { label: 'Wax', why: 'Wax comes out of oil. These wells make dry gas.' }, { label: 'Hydrate', ok: true, why: 'Correct. On the sea floor the gas is colder than the hydrate line, so gas and water froze into a solid.' },
+            { label: 'Sand', why: 'Nothing here points to sand. Look at where the sea floor sits on the chart.' }], hydratePicture(g));
+          m += await ask('How do we clear it?', 'The plug sits somewhere in the middle of the line.', [
+            { label: 'Raise the pressure and push it out', why: 'Higher pressure makes hydrate more stable, and loads the plug like a bullet.' }, { label: 'Vent one end quickly', why: 'Pressure on only one side can launch the plug. People have died this way.' },
+            { label: 'Lower the pressure slowly on both sides', ok: true, why: 'Right. At low pressure the hydrate melts, and with equal pressure on both sides the plug stays put.' }]);
+          m += await ask('How much methanol for the restart?', `Hydrate forms below ${th.toFixed(1)} °C at ${g.bar} bar. Protect the line down to sea floor temperature, plus ${E.HYDRATE_MARGIN} °C to be safe. Dose (% of the water) = 3,204 × ΔT ÷ (1,297 + 32 × ΔT).`, sorted([
+            { label: `${weak}%`, why: 'Too little. That leaves no safety margin, and the line could freeze again.' }, { label: `${right}%`, ok: true, why: `Right. ΔT is ${th.toFixed(1)} − ${g.sea} + ${E.HYDRATE_MARGIN} = ${(th - g.sea + E.HYDRATE_MARGIN).toFixed(1)} °C.` },
+            { label: `${right + 14}%`, why: 'It would work, but it wastes a lot of methanol, which then has to be removed from the water.' }]), undefined, [['Line pressure', `${g.bar} bar`], ['Sea floor', `${g.sea} °C`], ['Hydrate forms at', `${th.toFixed(1)} °C`]]);
+          return m;
+        } },
+      ];
+    },
+  },
+  {
+    id: 'rescue', offshore: true, name: 'Man overboard', place: 'Open sea', pay: 2000, limit: 80, clockFrom: 1, brief: 'Someone fell from a supply vessel. Take the crew boat and look for orange smoke. Slow down when you get close.',
+    lesson: 'Cold water kills quickly. Come in slowly, and keep the person flat and warm.',
+    steps: (seed) => [
+      inBoat, { text: 'Reach the person in the water', at: swimmerAt(seed), r: 8, need: 'boat', y: SEA, action: 'Pull aboard', run: () => ask('They are aboard, very cold and confused. What first?', 'The platform medic is a few minutes away.', [
+        { label: 'Rub their arms and legs hard', why: 'That sends cold blood back to the heart and can stop it.' }, { label: 'Lay them flat, take off wet clothes, wrap them up', ok: true, why: 'Right. Gentle handling, lying flat, dry and insulated.' }, { label: 'Give them a drink of whisky', why: 'Alcohol opens the blood vessels, so the body loses heat faster.' }]) },
+      { text: 'Take them to the medic on platform Delta', at: BERTH.delta, r: 13, need: 'boat', y: SEA },
+    ],
+  },
+  {
+    id: 'fly', offshore: true, name: 'Special delivery', place: 'Camp to platform Delta', pay: 2400, brief: 'Platform Delta needs a spare valve. Load the helicopter by the camp and fly it out.',
+    lesson: 'Fuel comes first, cargo second. The reserve is not there to be used.',
+    steps: (seed) => {
+      const f = E.makeFlight(seed), right = E.cargoKg(f), noRes = E.cargoKg(f, 0), oneWay = right + f.burn * f.minutes;
+      return [
+        { text: 'Walk to the helicopter by the camp', at: { x: PAD.x - 3, z: PAD.z + 4 }, r: 4, need: 'foot', action: 'Load cargo', run: () => ask('How much cargo can we take?', `Cargo = maximum weight − empty weight − crew − fuel. Take fuel to get there and back, plus ${E.RESERVE_MIN} minutes in reserve.`, sorted([
+          { label: `${n0(right)} kg`, ok: true, why: `Right. Fuel is ${f.burn} × (2 × ${f.minutes} + ${E.RESERVE_MIN}) = ${E.fuelKg(f)} kg, and the rest can be cargo.` },
+          { label: `${n0(noRes)} kg`, why: 'That leaves no reserve. Fog or a blocked helideck, and you are in the sea.' }, { label: `${n0(oneWay)} kg`, why: 'That is only enough fuel for one direction plus the reserve. You still need to come home.' }]), undefined,
+          [['Maximum weight', `${n0(f.maxKg)} kg`], ['Empty weight', `${n0(f.emptyKg)} kg`], ['Crew', `${f.crewKg} kg`], ['Fuel use', `${f.burn} kg/min`], ['Flight, one way', `${f.minutes} min`]]) },
+        { text: 'Get in the helicopter', at: PAD, r: 0, need: 'heli', y: 0 },
+        { text: 'Land on the green helideck of platform Delta', at: { x: DELTA.x - 10, z: DELTA.z - 9 }, r: 6, need: 'heli', y: 21, action: 'Hand over cargo' },
       ];
     },
   },

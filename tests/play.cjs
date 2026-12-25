@@ -1,12 +1,12 @@
 // Plays one job in the built game with real key presses and taps.
-// Usage: node tests/play.cjs <job index> <screenshot folder> [portrait]
+// Usage: node tests/play.cjs <job index 0-8> <screenshot folder> [portrait]
 const { chromium } = require('playwright');
-const [, , J, out, portrait] = process.argv, job = +J, ids = ['pump', 'log', 'leak', 'test', 'kick'];
+const [, , J, out, portrait] = process.argv, job = +J, ids = ['pump', 'log', 'leak', 'test', 'kick', 'fill', 'ice', 'rescue', 'fly'];
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const c = await b.newContext({ viewport: portrait ? { width: 390, height: 760 } : { width: 740, height: 360 }, hasTouch: true, isMobile: true });
   const p = await c.newPage(), errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)));
-  await p.addInitScript((s) => { if (!localStorage.getItem('wildcat-county/save')) localStorage.setItem('wildcat-county/save', JSON.stringify(s)); }, { stars: Object.fromEntries(ids.slice(0, job).map((k) => [k, 2])), hour: 8 + job * 2.4 });
+  await p.addInitScript((s) => { if (!localStorage.getItem('wildcat-county/save')) localStorage.setItem('wildcat-county/save', JSON.stringify(s)); }, { stars: Object.fromEntries(ids.slice(0, job).map((k) => [k, 2])), hour: 8 + (job % 5) * 2.4 });
   await p.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await p.waitForTimeout(800);
   let n = 0; const shot = () => p.screenshot({ path: `${out}/p${job}${portrait ? 'v' : ''}-${n++}.png` });
   await p.tap('#play'); await p.waitForTimeout(300);
@@ -23,12 +23,17 @@ const [, , J, out, portrait] = process.argv, job = +J, ids = ['pump', 'log', 'le
         key('KeyA', e > 0.06); key('KeyD', e < -0.06); key('KeyW', v.v < want); key('KeyS', v.v > want + 2); g.sim(1 / 30); } }
         for (const k of ['KeyA', 'KeyD', 'KeyW']) key(k, false); while (Math.abs(v.v) > 0.6 && t < 250) { key('KeyS', v.v > 0); g.sim(1 / 30); t += 1 / 30; } key('KeyS', false); return Math.round(t); },
       walk(x, z, near = 1.2) { let t = 0; for (; t < 200 && Math.hypot(x - g.hero.x, z - g.hero.z) > near; t += 1 / 30) { g.look.yaw = Math.atan2(g.hero.x - x, g.hero.z - z); key('KeyW', true); g.sim(1 / 30); } key('KeyW', false); g.sim(0.3); return Math.round(t); },
+      // Climb, fly level towards the target, then come down on it.
+      fly(x, z, y) { const v = g.heli; let t = 0; const step = () => { g.sim(1 / 30); t += 1 / 30; }; const off = () => ['KeyA', 'KeyD', 'KeyW', 'KeyS', 'Space', 'ShiftLeft'].forEach((k) => key(k, false));
+        while (v.y < y + 14 && t < 60) { key('Space', true); step(); } off();
+        for (; t < 150;) { const d = Math.hypot(x - v.x, z - v.z), e = turnTo(Math.atan2(x - v.x, z - v.z) - v.h); if (d < 3.5 && Math.abs(v.v) < 1.5) break; const want = Math.abs(e) > 0.4 && d > 4 ? 0 : Math.min(46, d * 0.4); key('KeyA', e > 0.08 && d > 2); key('KeyD', e < -0.08 && d > 2); key('KeyW', v.v < want - 1); key('KeyS', v.v > want + 1); step(); } off();
+        for (let k = 0, last = 1e9; t < 190 && k < 10; ) { key('ShiftLeft', v.vy > -4); k = Math.abs(v.y - last) < 1e-4 ? k + 1 : 0; last = v.y; step(); } off(); return Math.round(t) + 's at height ' + v.y.toFixed(1); },
     };
   });
   const log = [], say = (k, v) => log.push(`${k} ${v}`), info = () => p.evaluate(() => __game.info());
   const drive = async (pts) => { const t = await p.evaluate((q) => bot.drive(q), pts); say('drive', t + 's'); await p.waitForTimeout(400); await shot(); };
-  const walk = async (x, z, r) => { say('walk', (await p.evaluate(([x, z, r]) => bot.walk(x, z, r), [x, z, r])) + 's'); await p.waitForTimeout(400); };
-  const getIn = async (which) => { const v = await p.evaluate((w) => ({ x: __game[w].x, z: __game[w].z }), which); await walk(v.x, v.z + 1, 3); await p.waitForTimeout(200); await p.tap('#ride'); await p.waitForTimeout(300); };
+  const walk = async (x, z, r) => { say('walk', (await p.evaluate(([x, z, r]) => bot.walk(x, z, r), [x, z, r])) + 's'); await near(); await p.waitForTimeout(400); };
+  const near = async () => say('at', await p.evaluate(() => [__game.hero.x, __game.hero.y, __game.hero.z].map((v) => v.toFixed(1)).join())); const getIn = async (which) => { const v = await p.evaluate((w) => ({ x: __game[w].x, z: __game[w].z }), which); await walk(v.x, v.z + 1, 3); await p.waitForTimeout(200); await p.tap('#ride'); await p.waitForTimeout(300); };
   const act = async () => { await p.waitForSelector('#act:visible', { timeout: 8000 }); await shot(); await p.locator('#act').dispatchEvent('click'); await p.waitForTimeout(400); };
   // Try answers top to bottom until the right one is found.
   const answer = async () => { await shot(); for (let i = 0; i < 40; i++) { const go = p.locator('.body .btn.main'); if (await go.count()) break; const all = p.locator('.options .btn:not(:disabled)'), k = i % (await all.count()); await all.nth(k).tap(); } await shot(); await p.locator('.body .btn.main').tap(); await p.waitForTimeout(250); };
@@ -49,6 +54,16 @@ const [, , J, out, portrait] = process.argv, job = +J, ids = ['pump', 'log', 'le
     } else if (job === 3) {
       await getIn('truck'); await drive([[0, -2], [0, -60], [0, -200], [-30, -210], [-58, -206], [-62, -166]]); await p.tap('#ride'); await walk(-57, -160); await walk(-57, -166.5); await act();
       for (let i = 0; i < 5; i++) { await p.locator('.chokes .btn').nth(i).tap(); await p.locator('.body > .btn.main').tap(); await p.waitForTimeout(80); if ((await p.locator('.note.good').count())) break; } await shot(); await p.locator('.body > .btn.main').tap();
+    } else if (job === 5 || job === 8) { // by helicopter
+      await p.evaluate(() => { __game.hero.x = 70; __game.hero.z = -4; }); await walk(76.5, -5.5, 1);
+      if (job === 8) { await act(); await answer(); }
+      await p.tap('#ride'); await p.waitForTimeout(300); say('fly', await p.evaluate(() => bot.fly(-620, 1, 21))); await p.waitForTimeout(500);
+      if (job === 8) await act(); else { await p.tap('#ride'); await p.waitForTimeout(300); await walk(-614.4, 4.6, 0.8); await shot(); await p.locator('#act').dispatchEvent('click'); await p.waitForTimeout(400); say('height', await p.evaluate(() => __game.hero.y)); await walk(-612.3, 2, 1); await act(); await answer(); await answer(); }
+    } else if (job === 6 || job === 7) { // by boat
+      await p.evaluate(() => { __game.hero.x = -232; __game.hero.z = 20; }); await walk(-262, 20.5); await walk(-306.5, 20.5, 1); await p.waitForTimeout(300); await p.tap('#ride'); await p.waitForTimeout(300); await shot();
+      if (job === 6) { const e = await p.evaluate(() => __game.info().job.steps?.[1] ?? __game.info().job.step); say('to', e.text); await drive([[-314, -12], [-440, -60], [-470, -190], [-482, -233]]); await p.tap('#ride'); await p.waitForTimeout(300);
+        const y0 = await p.evaluate(() => __game.hero.y); await walk(-489.6, -243.5, 0.5); await walk(-489.6, -256.5, 0.5); say('climbed', y0.toFixed(1) + ' to ' + (await p.evaluate(() => __game.hero.y.toFixed(1)))); await shot(); await walk(-496.5, -256.2, 0.7); await walk(-497.5, -246, 0.7); await act(); await answer(); await answer(); await answer(); }
+      else { const q = (await info()).job.step.at; await drive([[-318, 0], [-350, 20], [q.x, q.z]]); await act(); await answer(); await drive([[-560, 60], [-584, 14]]); }
     } else {
       await getIn('truck'); await drive([[0, -2], [0, 18], [30, 20], [192, 20], [200, -10], [200, -92], [178, -102]]); await p.tap('#ride'); await walk(171, -107); await walk(166.7, -108.6); await act();
       await answer(); await answer(); await shot();
@@ -56,7 +71,7 @@ const [, , J, out, portrait] = process.argv, job = +J, ids = ['pump', 'log', 'le
       await p.evaluate((t) => { const [o, c] = document.querySelectorAll('.pair .btn'); for (const b of [o, c]) b.setPointerCapture = () => {}; let was = 0; const f = () => { if (!document.contains(o)) return; const v = parseFloat(document.querySelector('.read').textContent.slice(20)), d = v > t + 2 ? 1 : v < t - 2 ? -1 : 0; if (d !== was) { const ev = (b, k) => b.dispatchEvent(new PointerEvent(k, { pointerId: 1 })); ev(o, 'pointerup'); ev(c, 'pointerup'); if (d) ev(d > 0 ? o : c, 'pointerdown'); was = d; } requestAnimationFrame(f); }; f(); }, target);
       await p.waitForSelector('.body .btn.main', { timeout: 70000 }); await shot(); await p.tap('.body .btn.main');
     }
-    await p.waitForSelector('#win:not([hidden])', { timeout: 5000 }); await p.waitForTimeout(200); await shot(); say('WON', (await p.textContent('#win-pay')));
+    await p.waitForSelector('#win:not([hidden])', { timeout: 6000 }); await p.waitForTimeout(200); await shot(); say('WON', (await p.textContent('#win-pay')));
     await p.tap('#win-ok'); await p.waitForTimeout(300); if (job === 0) await shot();
     const s = await p.evaluate(() => JSON.parse(localStorage.getItem('wildcat-county/save'))); say('saved', JSON.stringify(s.stars) + s.money);
   } catch (e) { log.push('FAILED ' + e.message.split('\n')[0] + JSON.stringify(await info())); await shot(); }

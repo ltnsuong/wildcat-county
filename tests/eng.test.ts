@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestChoke, chokeTest, CHOKES, circulatingPressure, killMud, makeKick, makeTestWell, makeZones, payFor, pumpCard, readLog, stars } from '../src/eng';
+import { cargoKg, makeFlight, hydrateTemp, injectionRate, makeGasLine, makeVoidage, methanolDose, methanolPct, round50, bestChoke, chokeTest, CHOKES, circulatingPressure, killMud, makeKick, makeTestWell, makeZones, payFor, pumpCard, readLog, stars } from '../src/eng';
 const seeds = Array.from({ length: 300 }, (_, i) => i + 1);
 
 describe('well control', () => {
@@ -39,3 +39,11 @@ describe('pump cards', () => {
   });
 });
 it('pay falls with mistakes but never to nothing', () => { expect(stars(0)).toBe(3); expect(stars(9)).toBe(1); expect(payFor(1000, 0)).toBe(1000); expect(payFor(1000, 5)).toBe(600); });
+describe('offshore', () => {
+  it('injection by hand: 3000 x 1.3 + 1020 = 4920 at reservoir, 4824 at surface', () => expect(injectionRate({ oil: 3000, water: 1000, bo: 1.3, bw: 1.02 })).toBeCloseTo(4823.5, 1));
+  it('always needs clearly more water than the surface volumes', () => seeds.forEach((s) => { const v = makeVoidage(s); expect(round50(injectionRate(v)) - round50(v.oil + v.water)).toBeGreaterThanOrEqual(300); }));
+  it('hydrate curve is close to chart values for 0.6 gravity gas', () => { expect(Math.abs(hydrateTemp(33) - 10)).toBeLessThan(1); expect(Math.abs(hydrateTemp(62) - 15.6)).toBeLessThan(1); });
+  it('cargo by hand: 3500 - 1950 - 180 - 4 x (80 + 30) = 930 kg', () => { expect(cargoKg({ maxKg: 3500, emptyKg: 1950, crewKg: 180, burn: 4, minutes: 40 })).toBe(930); seeds.forEach((s) => expect(cargoKg(makeFlight(s))).toBeGreaterThan(400)); });
+  it('methanol by hand: 10 degrees needs 19.8 %', () => expect(methanolPct(10)).toBeCloseTo(19.8, 1));
+  it('every line is cold enough to freeze, and the dose stays where Hammerschmidt holds', () => seeds.forEach((s) => { const g = makeGasLine(s); expect(hydrateTemp(g.bar)).toBeGreaterThan(g.sea + 3); expect(methanolDose(g)).toBeLessThanOrEqual(25); expect(methanolDose(g, 0)).toBeLessThan(methanolDose(g) - 2); }));
+});

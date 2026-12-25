@@ -1,21 +1,23 @@
 # Wildcat County
 
-A small 3D open-world game about petroleum engineering, made for phones. Walk and drive around an oil field and do five jobs: read a pump card, log a well, find a gas leak, choose a choke and control a kick. All field data is invented.
+A small 3D open-world game about petroleum engineering, made for phones. Walk, drive, sail and fly around a desert oil field and an offshore field. Five jobs on land: read a pump card, log a well, find a gas leak, choose a choke and control a kick. Four at sea: water injection, a hydrate plug, a rescue and a helicopter delivery. All field data is invented.
 
     npm install
     npm run dev      # play while editing
     npm test         # engineering calculations
     npm run build    # one self-contained file: dist/index.html
-    node tests/play.cjs 0 /tmp   # a bot plays job 0 to 4 in the built game (needs Playwright)
+    node tests/play.cjs 0 /tmp   # a bot plays job 0 to 8 in the built game (needs Playwright)
     node tests/touch.cjs         # two-thumb touch test
+    node tests/sea.cjs           # stairs, swimming, boat and helicopter
 
 | File | What it holds |
 |---|---|
 | `src/eng.ts` | Engineering calculations and invented data, tested, no 3D code |
-| `src/jobs.ts` | The five jobs: places, steps, questions, pay |
+| `src/jobs.ts` | The nine jobs: places, steps, questions, pay |
 | `src/panels.ts` | Job screens: questions, logging winch, choke, plots |
 | `src/world.ts` | Map, land, roads, buildings, light and time of day |
 | `src/models.ts` | People, vehicles and oil field equipment, built from simple shapes |
+| `src/offshore.ts` | Platforms, stairs, tanker, pier, boat, helicopter, sea surface |
 | `src/main.ts` | Controls, driving, camera, traffic, map, saving |
 
 ## Simplifications
@@ -27,3 +29,8 @@ A small 3D open-world game about petroleum engineering, made for phones. Walk an
 - Pump cards: ideal downhole shapes without rod stretch, friction or leaking valves.
 - Logs: one oil, one water and one tight sand with typical readings. No fluid contacts, invasion or borehole effects. The winch runs 30 times faster than real life.
 - Leak: found by distance only. Wind has no effect.
+- Water injection: replaces the produced oil and water at reservoir conditions, above the bubble point. No aquifer support, no losses, one injection rate for the whole field.
+- Hydrates: a rough curve fit for a 0.6 gravity gas (15 to 140 bar). Methanol dose from the Hammerschmidt equation, for the water only; methanol lost to the gas is ignored. No salt in the water.
+- Helicopter load: weight only. No balance, wind, heat or altitude limits. The flight time in the question is longer than the flight in the game, because the map is small.
+- Boat and helicopter: arcade handling. No wind, and the waves do not push you.
+- Distances are shortened: the platforms are only a few hundred metres from the coast.

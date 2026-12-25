@@ -100,6 +100,35 @@ export function readLog(zones: Zone[], depth: number, noise: number, rand: () =>
   return { depth, gr: Math.max(5, out.gr / weight + 7 * n()), rt: 10 ** (out.rt / weight + 0.06 * n()), rhob: out.rhob / weight + 0.02 * n(), nphi: out.nphi / weight + 0.012 * n() };
 }
 
+// ---------------------------------------------------------------- water injection
+export interface Voidage { oil: number; water: number; bo: number; bw: number }
+export function makeVoidage(seed: number): Voidage {
+  const r = rng(seed);
+  return { oil: 2000 + Math.round(r() * 20) * 100, water: 500 + Math.round(r() * 20) * 100, bo: 1.22 + Math.round(r() * 20) / 100, bw: 1.02 };
+}
+/** Water to inject each day so that it fills the space left by the produced oil and water.
+ *  Holds above the bubble point, where no free gas is produced. */
+export const injectionRate = (v: Voidage) => (v.oil * v.bo + v.water * v.bw) / v.bw;
+export const round50 = (q: number) => Math.round(q / 50) * 50;
+
+// ---------------------------------------------------------------- hydrates
+/** Temperature below which gas and water freeze into hydrate. Rough fit for a 0.6 gravity gas, 15 to 140 bar. */
+export const hydrateTemp = (bar: number) => 8.66 * Math.log(bar) - 20.1;
+/** Methanol needed in the water phase, weight %, to lower the hydrate temperature by dT (Hammerschmidt, degrees C). */
+export const methanolPct = (dT: number) => (100 * 32.04 * dT) / (1297 + 32.04 * dT);
+export interface GasLine { bar: number; sea: number }
+export const HYDRATE_MARGIN = 3;
+export function makeGasLine(seed: number): GasLine { const r = rng(seed); return { bar: 42 + Math.round(r() * 9) * 2, sea: 5 + Math.round(r() * 6) / 2 }; }
+export const methanolDose = (g: GasLine, margin = HYDRATE_MARGIN) => Math.ceil(methanolPct(hydrateTemp(g.bar) - g.sea + margin));
+
+// ---------------------------------------------------------------- helicopter load
+export interface Flight { maxKg: number; emptyKg: number; crewKg: number; burn: number; minutes: number }
+export const RESERVE_MIN = 30;
+export function makeFlight(seed: number): Flight { const r = rng(seed); return { maxKg: 3400 + Math.round(r() * 6) * 50, emptyKg: 1950, crewKg: 170 + Math.round(r() * 4) * 10, burn: 4, minutes: 30 + Math.round(r() * 6) * 5 }; }
+export const fuelKg = (f: Flight, reserve = RESERVE_MIN) => f.burn * (2 * f.minutes + reserve);
+/** Cargo that fits once there is fuel to get there, back, and 30 minutes to spare. */
+export const cargoKg = (f: Flight, reserve = RESERVE_MIN) => f.maxKg - f.emptyKg - f.crewKg - fuelKg(f, reserve);
+
 // ---------------------------------------------------------------- score
 /** Three stars for clean work, one star at worst. */
 export const stars = (mistakes: number) => Math.max(1, 3 - mistakes);

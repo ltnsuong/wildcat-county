@@ -3,10 +3,11 @@ import '@fontsource-variable/exo-2/wght.css';
 import './style.css';
 import { audio } from './audio';
 import * as E from './eng';
-import { JOBS, leakAt, type JobDef, type Step } from './jobs';
+import { JOBS, leakAt, swimmerAt, type JobDef, type Step } from './jobs';
 import { loggingTruck, person, pickup, type CarModel, type Person } from './models';
+import { crewBoat, helicopter, SEA } from './offshore';
 import { panelOpen } from './panels';
-import { buildWorld, HALF, height, LINE, onRoad, PLACES, ROADS, type P2 } from './world';
+import { buildWorld, DELTA, DOCK, ECHO, floorAt, HALF, height, LINE, lowDeck, PAD, shore, WEST, onRoad, PLACES, ROADS, type P2 } from './world';
 
 const $ = <E extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as E;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -33,10 +34,12 @@ addEventListener('resize', resize); resize();
 const lamp = new T.SpotLight('#fff1cf', 0, 70, 0.55, 0.6, 1.2); scene.add(lamp, lamp.target);
 
 // ------------------------------------------------------------------ vehicles, player, people
-interface Car { id: 'pickup' | 'logger' | 'traffic'; m: CarModel; x: number; z: number; h: number; v: number; steer: number; pitch: number; roll: number; y: number; top: number; name: string; leg: number }
-const car = (id: Car['id'], m: CarModel, x: number, z: number, h: number, top: number, name: string): Car => { scene.add(m.root); return { id, m, x, z, h, v: 0, steer: 0, pitch: 0, roll: 0, y: 0, top, name, leg: 0 }; };
+interface Car { id: 'pickup' | 'logger' | 'boat' | 'heli' | 'traffic'; m: CarModel; x: number; z: number; h: number; v: number; steer: number; pitch: number; roll: number; y: number; top: number; name: string; leg: number; vx: number; vz: number; vy: number; spin: number }
+const car = (id: Car['id'], m: CarModel, x: number, z: number, h: number, top: number, name: string): Car => { scene.add(m.root); return { id, m, x, z, h, v: 0, steer: 0, pitch: 0, roll: 0, y: 0, top, name, leg: 0, vx: 0, vz: 0, vy: 0, spin: 0 }; };
 const truck = car('pickup', pickup('#f26b2b', '#c94f17'), 14, -2, Math.PI / 2 * 3, 30, 'pickup'), logger = car('logger', loggingTruck(), 46, -4, -Math.PI / 2, 21, 'logging truck');
-const mine = [truck, logger];
+const boat = car('boat', crewBoat(), DOCK.x, DOCK.z, Math.PI, 19, 'crew boat'), heliModel = helicopter(), heli = car('heli', heliModel, PAD.x, PAD.z, -Math.PI / 2, 46, 'helicopter'); boat.y = SEA;
+const mine = [truck, logger, boat, heli];
+const swimmer = person('#1f7fc4', '#e0ac82', '#ff6a2b', false); swimmer.root.visible = false; scene.add(swimmer.root);
 // Traffic goes round the outer road, keeping right.
 const LOOP: P2[] = [{ x: -182.2, z: -212.2 }, { x: -182.2, z: 192.2 }, { x: 202.2, z: 192.2 }, { x: 202.2, z: -212.2 }];
 const traffic = ([['#3a7ca5', '#2b5f80', 0, 0.2], ['#e9ecef', '#b9c0c8', 1, 0.6], ['#6a994e', '#4f7539', 2, 0.4], ['#8d5a97', '#6d4376', 3, 0.7]] as const).map(([a, b, leg, t]) => {
@@ -44,8 +47,8 @@ const traffic = ([['#3a7ca5', '#2b5f80', 0, 0.2], ['#e9ecef', '#b9c0c8', 1, 0.6]
 });
 const hero: { p: Person; x: number; z: number; y: number; vy: number; h: number; phase: number; stride: number; car: Car | null } = { p: person('#f26b2b', '#c68a5f', '#ffffff'), x: 20, z: 3, y: 0, vy: 0, h: Math.PI, phase: 0, stride: 0, car: null };
 scene.add(hero.p.root);
-interface Npc { p: Person; x: number; z: number; home: P2; r: number; to: P2; wait: number; phase: number; h: number; name: string; says: string[]; line: number; dodge: number }
-const npc = (name: string, coat: string, skin: string, x: number, z: number, r: number, says: string[], hat = '#e6b422'): Npc => { const p = person(coat, skin, hat, false); scene.add(p.root); return { p, x, z, home: { x, z }, r, to: { x, z }, wait: 1 + Math.random() * 4, phase: Math.random() * 6, h: Math.random() * 6, name, says, line: 0, dodge: 0 }; };
+interface Npc { p: Person; x: number; z: number; y: number; home: P2; r: number; to: P2; wait: number; phase: number; h: number; name: string; says: string[]; line: number; dodge: number }
+const npc = (name: string, coat: string, skin: string, x: number, z: number, r: number, says: string[], hat = '#e6b422', y = 0): Npc => { const p = person(coat, skin, hat, false); scene.add(p.root); return { p, x, z, y, home: { x, z }, r, to: { x, z }, wait: 1 + Math.random() * 4, phase: Math.random() * 6, h: Math.random() * 6, name, says, line: 0, dodge: 0 }; };
 const people = [
   npc('Dana, field manager', '#1f7fc4', '#e0ac82', 22, -12, 4, ['Tap Jobs to see what needs doing.', 'Look after that pickup. We only have the one.', 'Think first, then touch the valve.'], '#ffffff'),
   npc('Sam, mechanic', '#3b4a5a', '#7a4a2e', 54, -14, 5, ['A pump tells you what hurts. You just have to read its card.', 'Fluid pound breaks rods. Slow the pump down.']),
@@ -55,6 +58,10 @@ const people = [
   npc('Omar, operator', '#e6a817', '#9c6644', -66, -160, 7, ['Keep the well above its bubble point and she will treat you well.', 'That flare burns gas we cannot sell yet.']),
   npc('Rosa, shop owner', '#c2527d', '#c68a5f', 256, 100, 9, ['Slow down in the village, please!', 'My brother works on that rig.'], '#d9b98c'),
   npc('Teo, farmer', '#6b7a3a', '#a8704a', 288, 102, 9, ['Good rain last year. You can see the green by the hills.'], '#d9b98c'),
+  npc('Ingrid, boat skipper', '#1f7fc4', '#f0c8a8', -243, 20, 2.2, ['Take the crew boat, it is at the end of the pier.', 'Going out, keep the red buoys on your right and the green ones on your left. That leads to platform Delta.', 'Ease off early. A boat has no brakes.'], '#ffffff', 0.1),
+  npc('Kofi, platform manager', '#2f8f6b', '#6f4530', DELTA.x + 7, DELTA.z - 9, 4, ['Welcome aboard Delta. Hold the handrail.', 'The lift by the blue door goes up to the helideck.'], '#ffffff', 11),
+  npc('Yuki, crane operator', '#e6a817', '#ecc09a', DELTA.x + 12, DELTA.z - 1, 3, ['Never walk under a hanging load.', 'You can see the storage ship from up here.'], '#ffffff', 11),
+  npc('Nadia, wells engineer', '#7a5fb0', '#c68a5f', ECHO.x + 4, ECHO.z - 4, 3, ['Cold sea floor, wet gas, high pressure. That is hydrate weather.'], '#ffffff', 8),
 ];
 
 // ------------------------------------------------------------------ puffs: dust and leaking gas
@@ -86,6 +93,8 @@ const press = (id: string, set: (on: boolean) => void) => { const b = $(id); b.o
 press('gas', (on) => { pedal.gas = on; }); press('brake', (on) => { pedal.brake = on; });
 $('jump').onpointerdown = () => { jumpAsked = true; };
 addEventListener('contextmenu', (e) => e.preventDefault());
+const LIFT = [{ x: DELTA.x - 2.7, z: DELTA.z - 4.4, y: 11, label: 'Lift up' }, { x: DELTA.x - 4.4, z: DELTA.z - 5.2, y: 20.95, label: 'Lift down' }];
+const liftHere = () => (hero.car ? -1 : LIFT.findIndex((l) => Math.abs(hero.y - l.y) < 1.5 && far(l, hero) < 1.9));
 addEventListener('blur', () => { keys.clear(); pedal.gas = pedal.brake = false; });
 addEventListener('keydown', (e) => {
   if (panelOpen || !playing || menuOpen()) return;
@@ -107,16 +116,19 @@ const step = () => job?.steps[job.at] ?? null;
 function startJob(def: JobDef) {
   const run = save.runs[def.id] ?? 0, seed = run * 7 + JOBS.indexOf(def) * 101 + 3;
   job = { def, steps: def.steps(seed), at: 0, seed, mistakes: 0, time: 0, late: false, warned: 0 };
+  if (hero.car !== boat && hero.x > -330) dockBoat();
   $('menu').hidden = true; toast(def.brief, `Dana: ${def.name}`, 9000); if (def.id === 'kick') audio.alarm();
 }
+const dockBoat = () => Object.assign(boat, { x: DOCK.x, z: DOCK.z, h: Math.PI, v: 0, vx: 0, vz: 0 });
+const NEEDS: Partial<Record<Step['need'], Car>> = { pickup: truck, logger, boat, heli };
 function dropJob() { job = null; }
 /** The place to go next. A vehicle job points at the vehicle until you are in it. */
-function goal(): P2 | null {
+function goal(): (P2 & { y?: number }) | null {
   const s = step(); if (!s || s.hidden) return null;
-  const v = s.need === 'pickup' ? truck : s.need === 'logger' ? logger : null;
-  return v && hero.car !== v ? v : s.at;
+  const v = NEEDS[s.need];
+  return v && hero.car !== v ? v : { ...s.at, y: s.y };
 }
-const ready = (s: Step) => { const v = hero.car; return (s.need === 'any' || (s.need === 'foot' ? !v : v?.id === s.need)) && (s.r === 0 || far(me(), s.at) < s.r); };
+const ready = (s: Step) => { const v = hero.car; return (s.need === 'any' || (s.need === 'foot' ? !v : v?.id === s.need)) && (s.r === 0 || far(me(), s.at) < s.r) && (s.y === undefined || s.need === 'any' || s.r === 0 || Math.abs((v ?? hero).y - s.y) < 2.5) && !(v && s.action && Math.abs(v.v) > 3) && !(v === heli && s.need === 'heli' && s.r > 0 && !landed()); };
 async function advance() {
   const s = step(); if (!s || !job || busy) return;
   const mineJob = job;
@@ -135,20 +147,26 @@ function act() {
   if (busy || !playing) return;
   const s = step();
   if (s?.action && ready(s)) { void advance(); return; }
-  const n = !hero.car && people.find((q) => far(q, hero) < 3);
+  const l = liftHere();
+  if (l >= 0) { const o = LIFT[1 - l]; Object.assign(hero, { x: o.x, z: o.z, y: o.y, vy: 0 }); audio.good(); return; }
+  const n = !hero.car && people.find((q) => far(q, hero) < 3 && Math.abs(q.y - hero.y) < 2);
   if (n) { audio.tap(); n.h = Math.atan2(hero.x - n.x, hero.z - n.z); n.wait = 5; n.to = { x: n.x, z: n.z }; toast(n.says[n.line++ % n.says.length], n.name); }
 }
 const me = (): P2 => hero.car ?? hero;
-const closeCar = () => mine.filter((c) => far(c, hero) < c.m.length + 0.9).sort((a, b) => far(a, hero) - far(b, hero))[0] as Car | undefined;
+/** Gap between you and the side of a vehicle. */
+const gap = (c: Car) => { const dx = hero.x - c.x, dz = hero.z - c.z, s = Math.sin(c.h), k = Math.cos(c.h); return Math.hypot(Math.max(0, Math.abs(dx * s + dz * k) - c.m.length), Math.max(0, Math.abs(dx * k - dz * s) - c.m.radius)); };
+const closeCar = () => mine.filter((c) => gap(c) < 3.5 && Math.abs(c.y - hero.y) < 3).sort((a, b) => gap(a) - gap(b))[0] as Car | undefined;
 function ride() {
   if (busy || !playing) return;
   const c = hero.car;
   if (c) {
+    if (c === heli && !landed()) { toast('Land before you get out.'); return; }
     if (Math.abs(c.v) > 4) { toast('Slow down before you get out.'); return; }
     c.v = 0; hero.car = null; const side = c.m.radius + 0.7;
     // Step out on the driver's side, or the other one if something is in the way.
-    const out = [1, -1].map((s) => ({ x: c.x + Math.cos(c.h) * side * s, z: c.z - Math.sin(c.h) * side * s })), spot = out.find((o) => !blocked(o.x, o.z, 0.4)) ?? out[0];
-    hero.x = spot.x; hero.z = spot.z; hero.y = height(hero.x, hero.z); hero.h = c.h; hero.stride = 0; audio.bump();
+    const out = [1, -1].map((s) => ({ x: c.x + Math.cos(c.h) * side * s, z: c.z - Math.sin(c.h) * side * s })), spot = out.find((o) => !blocked(o.x, o.z, 0.4, c.y + 0.3)) ?? out[0], deck = c === boat ? lowDeck(c.x, c.z, 8) : null;
+    if (deck) Object.assign(spot, deck);
+    hero.x = spot.x; hero.z = spot.z; hero.y = floorAt(hero.x, hero.z, deck ? 0.5 : c.y + 0.3); hero.h = c.h; hero.stride = 0; audio.bump();
   } else { const n = closeCar(); if (n) { hero.car = n; look.idle = 9; audio.bump(); } }
 }
 $('act').onclick = act; $('ride').onclick = ride;
@@ -158,42 +176,45 @@ const menuOpen = () => !$('menu').hidden || !$('win').hidden;
 function openJobs() {
   if (busy) return;
   const list = $('job-list'); list.replaceChildren();
-  JOBS.forEach((d, i) => {
-    const open = i <= done(), li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.className = 'job'; b.disabled = !open;
+  // Land and sea jobs unlock separately, so you can go to sea straight away.
+  for (const sea of [false, true]) { const t = document.createElement('li'); t.className = 'group'; t.textContent = sea ? 'At sea' : 'On land'; list.append(t); JOBS.filter((d) => !!d.offshore === sea).forEach((d, i, all) => {
+    const open = i <= all.filter((q) => save.stars[q.id]).length, li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.className = 'job'; b.disabled = !open;
     b.innerHTML = '<span><strong></strong><small></small></span><span class="right"></span>';
     b.querySelector('strong')!.textContent = d.name; b.querySelector('small')!.textContent = open ? `${d.place}, up to $${d.pay.toLocaleString('en')}` : 'Finish the job before this one first';
     b.querySelector('.right')!.innerHTML = save.stars[d.id] ? starRow(save.stars[d.id]) : '';
     b.onclick = () => { audio.tap(); startJob(d); }; li.append(b); list.append(li);
-  });
+  }); }
   $('quit-job').hidden = !job; $('menu').hidden = false; stopInput(); $('menu-close').focus({ preventScroll: true }); $('menu').firstElementChild!.scrollTop = 0;
 }
 const stopInput = () => { keys.clear(); pedal.gas = pedal.brake = false; stick.x = stick.y = 0; };
 $('jobs').onclick = openJobs; $('menu-close').onclick = () => { $('menu').hidden = true; };
 $('quit-job').onclick = () => { dropJob(); $('menu').hidden = true; toast('Job dropped. You can start it again from the list.'); };
 $('home').onclick = () => { // a way back if a vehicle gets stuck
-  hero.car = null; Object.assign(hero, { x: 20, z: 3, y: 0, vy: 0, h: Math.PI }); Object.assign(truck, { x: 14, z: -2, h: -Math.PI / 2, v: 0 }); Object.assign(logger, { x: 46, z: -4, h: -Math.PI / 2, v: 0 }); look.yaw = 0; $('menu').hidden = true;
+  hero.car = null; Object.assign(hero, { x: 20, z: 3, y: 0, vy: 0, h: Math.PI }); Object.assign(truck, { x: 14, z: -2, h: -Math.PI / 2, v: 0 }); Object.assign(logger, { x: 46, z: -4, h: -Math.PI / 2, v: 0 }); Object.assign(heli, { x: PAD.x, z: PAD.z, y: 0, h: -Math.PI / 2, v: 0, vx: 0, vz: 0, vy: 0 }); dockBoat(); look.yaw = 0; $('menu').hidden = true;
 };
 $('win-ok').onclick = () => { $('win').hidden = true; if (done() < JOBS.length) openJobs(); };
 const sound = $('sound'); const paintSound = () => { sound.setAttribute('aria-pressed', String(!save.muted)); sound.classList.toggle('off', save.muted); }; audio.muted = save.muted; paintSound();
 sound.onclick = () => { save.muted = !save.muted; audio.start(); audio.mute(save.muted); paintSound(); store(); };
 const full = $('full'); full.hidden = !document.fullscreenEnabled; full.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { full.hidden = true; }); };
-$('play').onclick = () => { audio.start(); audio.tap(); playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (!done()) startJob(JOBS[0]); else toast(done() < JOBS.length ? 'Welcome back. Tap Jobs for the next one.' : 'Welcome back. The whole county is yours.', 'Dana'); };
+$('play').onclick = () => { audio.start(); audio.tap(); playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (!done()) startJob(JOBS[0]); else toast(done() < JOBS.length ? 'Welcome back. There is a harbour in the west, and a helicopter by the camp. Tap Jobs for the next job.' : 'Welcome back. The whole county is yours.', 'Dana'); };
 if (done()) $('play').textContent = 'Continue';
 
 // ------------------------------------------------------------------ collisions
-function blocked(x: number, z: number, r: number) { return world.boxes.some((b) => Math.abs(x - b.x) < b.hx + r && Math.abs(z - b.z) < b.hz + r) || world.circles.some((c) => Math.hypot(x - c.x, z - c.z) < c.r + r); }
+const inside = (b: { h: number; b?: number }, y: number) => y < b.h - 0.35 && y + 1.7 > (b.b ?? -9);
+function blocked(x: number, z: number, r: number, y = 0) { return world.boxes.some((b) => inside(b, y) && Math.abs(x - b.x) < b.hx + r && Math.abs(z - b.z) < b.hz + r) || world.circles.some((c) => y < (c.h ?? 6) && Math.hypot(x - c.x, z - c.z) < c.r + r); }
 /** Push a circle out of everything solid. Returns true if it touched something. */
-function solve(p: P2, r: number, self: Car | null): boolean {
+function solve(p: P2, r: number, self: Car | null, y = 0): boolean {
   let hit = false;
   for (const b of world.boxes) {
+    if (!inside(b, y)) continue;
     const dx = p.x - b.x, dz = p.z - b.z, ox = b.hx + r - Math.abs(dx), oz = b.hz + r - Math.abs(dz);
     if (ox > 0 && oz > 0) { hit = true; if (ox < oz) p.x += Math.sign(dx || 1) * ox; else p.z += Math.sign(dz || 1) * oz; }
   }
   const round = (x: number, z: number, cr: number) => { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz) || 0.01, o = cr + r - d; if (o > 0) { hit = true; p.x += (dx / d) * o; p.z += (dz / d) * o; } };
-  for (const c of world.circles) round(c.x, c.z, c.r);
+  for (const c of world.circles) if (y < (c.h ?? 6)) round(c.x, c.z, c.r);
   // A vehicle is three circles along its length.
-  for (const c of [...mine, ...traffic]) if (c !== self) for (const o of [-1, 0, 1]) round(c.x + Math.sin(c.h) * o * c.m.length * 0.6, c.z + Math.cos(c.h) * o * c.m.length * 0.6, c.m.radius * 0.85);
-  const lim = HALF; if (Math.abs(p.x) > lim || Math.abs(p.z) > lim) { hit = true; p.x = clamp(p.x, -lim, lim); p.z = clamp(p.z, -lim, lim); }
+  for (const c of [...mine, ...traffic]) if (c !== self && Math.abs(c.y - y) < 3) for (const o of [-1, 0, 1]) round(c.x + Math.sin(c.h) * o * c.m.length * 0.6, c.z + Math.cos(c.h) * o * c.m.length * 0.6, c.m.radius * 0.85);
+  const lim = HALF; if (p.x > lim || p.x < WEST || Math.abs(p.z) > lim) { hit = self !== heli; p.x = clamp(p.x, WEST, lim); p.z = clamp(p.z, -lim, lim); }
   return hit;
 }
 
@@ -208,8 +229,41 @@ function moveCar(c: Car, gas: number, turn: number, dt: number) {
   c.x += Math.sin(c.h) * c.v * dt; c.z += Math.cos(c.h) * c.v * dt;
   let hit = false;
   for (const o of [1, -1]) { const q = { x: c.x + Math.sin(c.h) * o * c.m.length * 0.62, z: c.z + Math.cos(c.h) * o * c.m.length * 0.62 }, was = { ...q }; if (solve(q, c.m.radius * 0.85, c)) { hit = true; c.x += q.x - was.x; c.z += q.z - was.z; } }
+  // Wheels stop at the water's edge.
+  if (height(c.x + Math.sin(c.h) * Math.sign(c.v) * c.m.length, c.z + Math.cos(c.h) * Math.sign(c.v) * c.m.length) < SEA + 0.2) { hit = true; c.x -= Math.sin(c.h) * c.v * dt; c.z -= Math.cos(c.h) * c.v * dt; }
   if (hit) { if (Math.abs(c.v) > 5) { audio.bump(); shake = 0.35; } if (Math.abs(c.v) > 16) fine(150, 'You crashed a company vehicle.'); c.v *= Math.abs(c.v) > 5 ? -0.18 : 0.6; }
   if (!paved && Math.abs(c.v) > 5 && Math.random() < dt * 22) emit(c.x - Math.sin(c.h) * c.m.length * 0.8, c.y + 0.4, c.z - Math.cos(c.h) * c.m.length * 0.8, '#d8b487', 1.7, 0.9, 1.3);
+}
+const landed = () => heli.y <= floorAt(heli.x, heli.z, heli.y) + 0.12;
+function moveBoat(c: Car, gas: number, turn: number, dt: number) {
+  c.v += (gas > 0 ? 6.5 * Math.max(0, 1 - c.v / c.top) : gas < 0 ? (c.v > 0 ? -9 : -4 * Math.max(0, 1 + c.v / 5)) : 0) * dt * Math.abs(gas); c.v -= c.v * (gas ? 0.05 : 0.45) * dt; if (!gas && Math.abs(c.v) < 0.15) c.v = 0;
+  c.steer += (turn - c.steer) * Math.min(1, dt * 4); c.h -= c.steer * 0.85 * (c.v / (Math.abs(c.v) + 4)) * dt;
+  // The hull slides a little before it follows the bow.
+  const g = Math.min(1, dt * 2.2); c.vx += (Math.sin(c.h) * c.v - c.vx) * g; c.vz += (Math.cos(c.h) * c.v - c.vz) * g;
+  const was = { x: c.x, z: c.z }; c.x += c.vx * dt; c.z += c.vz * dt; let hit = false;
+  for (const o of [1, 0, -1]) { const q = { x: c.x + Math.sin(c.h) * o * 3, z: c.z + Math.cos(c.h) * o * 3 }, w = { ...q }; if (solve(q, 1.6, c, SEA)) { hit = true; c.x += q.x - w.x; c.z += q.z - w.z; } }
+  if ([4.5, -4].some((o) => height(c.x + Math.sin(c.h) * o, c.z + Math.cos(c.h) * o) > SEA - 0.6)) { hit = true; Object.assign(c, was); if (c.x > shore(c.z) - 30) c.x -= dt; }
+  if (hit) { if (Math.abs(c.v) > 4) { audio.bump(); shake = 0.35; } if (Math.abs(c.v) > 11) fine(150, 'You crashed the crew boat.'); if (Math.abs(c.v) > 0.8) { c.v *= -0.25; c.vx *= -0.25; c.vz *= -0.25; } }
+  c.y = SEA + 0.12 * Math.sin(clock * 1.1 + c.x * 0.1) + 0.06 * Math.sin(clock * 1.9);
+  c.m.root.position.set(c.x, c.y, c.z); c.m.root.rotation.set(0.025 * Math.sin(clock * 0.9) - clamp(c.v, 0, 19) * 0.006, c.h, 0.03 * Math.sin(clock * 0.7) + c.steer * c.v * 0.011, 'YXZ');
+  if (Math.abs(c.v) > 3 && Math.random() < dt * 26) for (const s of [-1, 1]) emit(c.x - Math.sin(c.h) * 5 + Math.cos(c.h) * s, SEA, c.z - Math.cos(c.h) * 5 - Math.sin(c.h) * s, '#ffffff', 1.1 + c.v * 0.04, 0.15, 1.5);
+}
+function moveHeli(c: Car, fwd: number, turn: number, lift: number, dt: number, flown: boolean) {
+  c.spin += ((flown ? 1 : 0) - c.spin) * Math.min(1, dt * 1.1); heliModel.rotor.rotation.y += c.spin * 24 * dt; heliModel.tail.rotation.x += c.spin * 30 * dt;
+  const ready = c.spin > 0.6, down = landed(), g = Math.min(1, dt * (fwd ? 1 : 1.9)); // letting go of the stick brakes harder
+  c.steer += (turn - c.steer) * Math.min(1, dt * 4); if (!down) c.h -= c.steer * 1.15 * dt;
+  const want = down || !flown ? 0 : fwd > 0 ? fwd * c.top : fwd * 14; c.vx += (Math.sin(c.h) * want - c.vx) * (down ? Math.min(1, dt * 5) : g); c.vz += (Math.cos(c.h) * want - c.vz) * (down ? Math.min(1, dt * 5) : g);
+  c.vy += ((ready ? (lift > 0 ? 9 : lift < 0 ? -6 : 0) : -4) - c.vy) * Math.min(1, dt * 2);
+  const q = { x: c.x + c.vx * dt, z: c.z + c.vz * dt }, speed = Math.hypot(c.vx, c.vz);
+  if (solve(q, 2.4, c, c.y)) { if (speed > 6) { audio.bump(); shake = 0.5; fine(300, 'You hit something with the helicopter.'); } c.vx *= -0.3; c.vz *= -0.3; }
+  c.x = q.x; c.z = q.z; c.y = Math.min(160, c.y + c.vy * dt);
+  // It cannot land on water: keep it just above the waves.
+  const floor = floorAt(c.x, c.z, c.y), sea = floor < SEA - 0.5, low = sea ? SEA + 2 : floor;
+  if (c.y <= low) { if (!sea && !down && c.vy < -7.5) { shake = 0.4; audio.bump(); } if (floor - c.y > 1.2 && speed > 12) { audio.bump(); shake = 0.5; } c.y = low; c.vy = Math.max(0, c.vy); if (sea && flown && lift < 0 && clock > c.leg) { c.leg = clock + 6; toast('You cannot land on water. Find a deck or solid ground.'); } }
+  c.v = Math.sin(c.h) * c.vx + Math.cos(c.h) * c.vz;
+  c.pitch += ((down ? 0 : clamp(fwd, -0.5, 1) * 0.2 + c.v * 0.002) - c.pitch) * Math.min(1, dt * 2.5); c.roll += ((down ? 0 : c.steer * (0.1 + Math.abs(c.v) * 0.006)) - c.roll) * Math.min(1, dt * 3);
+  c.m.root.position.set(c.x, c.y + (down ? 0 : 0.08 * Math.sin(clock * 1.7)), c.z); c.m.root.rotation.set(c.pitch, c.h, c.roll, 'YXZ');
+  if (c.spin > 0.5 && c.y - low < 9 && Math.random() < dt * 16) { const a = Math.random() * 6.3; emit(c.x + Math.cos(a) * 5, low + 0.3, c.z + Math.sin(a) * 5, height(c.x, c.z) < SEA ? '#ffffff' : '#d8b487', c.y > 5 && !sea ? 0.5 : 1.6, 0.6, 1.1); }
 }
 function poseCar(c: Car, dt: number) {
   const s = Math.sin(c.h), k = Math.cos(c.h), l = c.m.length * 0.55, w = c.m.radius * 0.7;
@@ -220,7 +274,7 @@ function poseCar(c: Car, dt: number) {
   c.m.body.rotation.z = -c.steer * c.v * 0.006; c.m.body.position.y = Math.abs(c.v) > 1 ? Math.sin(clock * 31) * 0.008 : 0;
   c.m.wheels.forEach((h, i) => { if (i < 2) h.rotation.y = -c.steer; h.children[0].rotation.x += (c.v * dt) / 0.46; });
 }
-let clock = 0, shake = 0, fineRest = 0, stepAcc = 0, dark = 0;
+let swimming = false, clock = 0, shake = 0, fineRest = 0, stepAcc = 0, dark = 0;
 
 function simulate(dt: number) {
   clock += dt; fineRest -= dt; look.idle += look.id >= 0 ? 0 : dt;
@@ -230,60 +284,75 @@ function simulate(dt: number) {
   const ix = live ? clamp(stick.x + k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'), -1, 1) : 0, iy = live ? clamp(-stick.y + k('KeyW', 'ArrowUp') - k('KeyS', 'ArrowDown'), -1, 1) : 0;
 
   const c = hero.car;
-  for (const v of mine) moveCar(v, v === c ? clamp((Math.abs(iy) > 0.35 ? iy : 0) + (live && pedal.gas ? 1 : 0) - (live && pedal.brake ? 1 : 0), -1, 1) : 0, v === c ? ix : 0, dt);
+  moveBoat(boat, c === boat ? clamp((Math.abs(iy) > 0.35 ? iy : 0) + (live && pedal.gas ? 1 : 0) - (live && pedal.brake ? 1 : 0), -1, 1) : 0, c === boat ? ix : 0, dt);
+  moveHeli(heli, c === heli ? iy : 0, c === heli ? ix : 0, c === heli && live ? (pedal.gas || keys.has('Space') ? 1 : 0) - (pedal.brake || keys.has('ShiftLeft') || keys.has('ShiftRight') ? 1 : 0) : 0, dt, c === heli);
+  if (c !== boat && hero.x > shore(hero.z) + 12 && far(boat, DOCK) > 40) dockBoat(); // the skipper brings it home
+  for (const v of [truck, logger]) moveCar(v, v === c ? clamp((Math.abs(iy) > 0.35 ? iy : 0) + (live && pedal.gas ? 1 : 0) - (live && pedal.brake ? 1 : 0), -1, 1) : 0, v === c ? ix : 0, dt);
   if (c) {
-    hero.x = c.x; hero.z = c.z;
+    hero.x = c.x; hero.z = c.z; hero.y = c.y;
     // The camera swings back behind the vehicle after you stop looking around.
-    if (look.idle > 1 && Math.abs(c.v) > 1.5) look.yaw += wrap(c.h + (c.v < -2 ? 0 : Math.PI) - look.yaw) * Math.min(1, dt * 2.6);
+    if (look.idle > 1 && (Math.abs(c.v) > 1.5 || c === heli)) look.yaw += wrap(c.h + (c.v < -2 ? 0 : Math.PI) - look.yaw) * Math.min(1, dt * 2.6);
   } else {
-    const mag = Math.min(1, Math.hypot(ix, iy)), run = mag > 0.92 && !keys.has('ShiftLeft'), speed = mag * (run ? 7.2 : 3.6);
+    const mag = Math.min(1, Math.hypot(ix, iy)), run = mag > 0.92 && !keys.has('ShiftLeft'), swim = hero.y < SEA - 1.2 && height(hero.x, hero.z) < SEA - 1.3, speed = mag * (swim ? 2.6 : run ? 7.2 : 3.6); swimming = swim;
     if (mag > 0.08) { const s = Math.sin(look.yaw), q = Math.cos(look.yaw), dx = -s * iy + q * ix, dz = -q * iy - s * ix; hero.h += wrap(Math.atan2(dx, dz) - hero.h) * Math.min(1, dt * 12); hero.x += (dx / Math.hypot(dx, dz)) * speed * dt; hero.z += (dz / Math.hypot(dx, dz)) * speed * dt; }
-    solve(hero, 0.35, null);
-    const floor = height(hero.x, hero.z) + (onRoad(hero.x, hero.z) ? 0.09 : 0.02);
-    if (jumpAsked && live && hero.y <= floor + 0.05) hero.vy = 5; hero.vy -= 14 * dt; hero.y += hero.vy * dt; if (hero.y <= floor) { hero.y = floor; hero.vy = 0; }
+    if (swim) { const d = lowDeck(hero.x, hero.z, 1.6); if (d) { hero.x = d.x; hero.z = d.z; hero.y = 0.6; audio.step(); } }
+    solve(hero, 0.35, null, hero.y);
+    const floor = floorAt(hero.x, hero.z, hero.y);
+    // Stay on the steps when walking down.
+    if (hero.vy <= 0 && hero.y - floor < 0.35) { hero.y = floor; hero.vy = 0; }
+    if (jumpAsked && live && !swim && hero.y <= floor + 0.05) hero.vy = 5; hero.vy -= 14 * dt; hero.y += hero.vy * dt; if (hero.y <= floor) { hero.y = floor; hero.vy = 0; }
     const want = mag > 0.08 ? (run ? 1.25 : 0.65 * mag + 0.2) : 0; hero.stride += (want - hero.stride) * Math.min(1, dt * 9); hero.phase += dt * (want ? (run ? 10.5 : 7.5) : 2);
-    if (want) { stepAcc += dt * (run ? 3.3 : 2.3); if (stepAcc > 1) { stepAcc = 0; audio.step(); } }
+    if (want && !swim) { stepAcc += dt * (run ? 3.3 : 2.3); if (stepAcc > 1) { stepAcc = 0; audio.step(); } }
   }
   jumpAsked = false;
 
   for (const t of traffic) {
-    const to = LOOP[(t.leg + 1) % 4], ahead = [...mine, ...traffic, hero, ...people].some((o) => { if (o === t) return false; const dx = o.x - t.x, dz = o.z - t.z, f = dx * Math.sin(t.h) + dz * Math.cos(t.h); return f > 0 && f < 15 && Math.abs(dx * Math.cos(t.h) - dz * Math.sin(t.h)) < 2.3; });
+    const to = LOOP[(t.leg + 1) % 4], ahead = [...mine, ...traffic, hero, ...people].some((o) => { if (o === t || o === heli || hero.car === heli && o === hero) return false; const dx = o.x - t.x, dz = o.z - t.z, f = dx * Math.sin(t.h) + dz * Math.cos(t.h); return f > 0 && f < 15 && Math.abs(dx * Math.cos(t.h) - dz * Math.sin(t.h)) < 2.3; });
     t.v += ((ahead ? 0 : far(t, to) < 26 ? 5.5 : 12) - t.v) * Math.min(1, dt * (ahead ? 4 : 0.9));
     if (far(t, to) < 7) t.leg = (t.leg + 1) % 4;
     const n = LOOP[(t.leg + 1) % 4], d = wrap(Math.atan2(n.x - t.x, n.z - t.z) - t.h), turn = clamp(d, -0.9 * dt * Math.max(0.2, t.v / 6), 0.9 * dt * Math.max(0.2, t.v / 6)); t.h += turn; t.steer = clamp(-d, -0.5, 0.5);
     t.x += Math.sin(t.h) * t.v * dt; t.z += Math.cos(t.h) * t.v * dt; poseCar(t, dt);
   }
   for (const n of people) {
-    const danger = c && Math.abs(c.v) > 3 && far(n, c) < 6.5;
+    n.p.root.visible = !playing || far(n, me()) < 170; if (!n.p.root.visible) continue;
+    const danger = c && c !== heli && c !== boat && Math.abs(c.v) > 3 && far(n, c) < 6.5;
     if (danger) { const side = Math.sign((n.x - c.x) * Math.cos(c.h) - (n.z - c.z) * Math.sin(c.h)) || 1; n.x += Math.cos(c.h) * side * 7 * dt; n.z -= Math.sin(c.h) * side * 7 * dt; n.dodge = 1; if (fineRest < 0 && far(n, c) < 3.6 && Math.abs(c.v) > 7) { fineRest = 8; fine(200, 'You nearly hit someone.'); } }
     let moving = 0;
     if (n.dodge > 0) { n.dodge -= dt; moving = 1.2; }
     else if (n.wait > 0) { n.wait -= dt; if (n.wait <= 0) { const a = Math.random() * 6.3, q = Math.random() * n.r; n.to = { x: n.home.x + Math.cos(a) * q, z: n.home.z + Math.sin(a) * q }; } }
     else if (far(n, n.to) < 0.4) n.wait = 2 + Math.random() * 5;
-    else { const d = Math.atan2(n.to.x - n.x, n.to.z - n.z); n.h += wrap(d - n.h) * Math.min(1, dt * 6); n.x += Math.sin(n.h) * 1.3 * dt; n.z += Math.cos(n.h) * 1.3 * dt; moving = 0.55; if (blocked(n.x, n.z, 0.4)) { solve(n, 0.4, null); n.wait = 1; } }
-    n.phase += dt * (moving ? 6.5 : 2); n.p.pose(n.phase, moving); n.p.root.position.set(n.x, height(n.x, n.z) + 0.02, n.z); n.p.root.rotation.y = n.h;
+    else { const d = Math.atan2(n.to.x - n.x, n.to.z - n.z); n.h += wrap(d - n.h) * Math.min(1, dt * 6); n.x += Math.sin(n.h) * 1.3 * dt; n.z += Math.cos(n.h) * 1.3 * dt; moving = 0.55; if (blocked(n.x, n.z, 0.4, n.y)) { solve(n, 0.4, null, n.y); n.wait = 1; } }
+    n.phase += dt * (moving ? 6.5 : 2); n.p.pose(n.phase, moving); n.p.root.position.set(n.x, floorAt(n.x, n.z, n.y), n.z); n.p.root.rotation.y = n.h;
   }
 
   // Job progress
   const s = step();
   if (job && s && live) {
-    job.time += dt;
-    if (job.def.limit && !job.late && job.time > job.def.limit) { job.late = true; job.mistakes++; toast('You took too long. The kick is bigger now.', 'Lars, driller'); audio.alarm(); }
+    if (job.at >= (job.def.clockFrom ?? 0)) job.time += dt;
+    if (job.def.limit && !job.late && job.time > job.def.limit) { job.late = true; job.mistakes++; toast(job.def.id === 'kick' ? 'You took too long. The kick is bigger now.' : 'They are getting very cold. Hurry!', job.def.id === 'kick' ? 'Lars, driller' : 'Radio'); audio.alarm(); }
     if (job.def.id === 'leak' && job.at <= 1) {
       const l = leakAt(job.seed); job.warned -= dt;
       if (far(l, hero) < 130 && Math.random() < dt * 9) emit(l.x + 0.2, 0.9, l.z, '#eef6ea', 1.3, 2.6, 1.6);
       if (job.at === 1 && c && far(l, c) < 22 && Math.abs(c.v) > 0 && job.warned <= 0) { job.warned = 12; job.mistakes++; c.v = 0; fine(250, 'You drove a hot engine into a gas cloud.'); }
     }
+    if (job.def.id === 'rescue' && job.at === 1) {
+      const q = swimmerAt(job.seed); if (Math.random() < dt * 14) emit(q.x + 1, SEA + 0.4, q.z, '#ff7a1f', 2.2, 4.5, 3.2);
+      job.warned -= dt; if (c === boat && far(q, c) < 4 && Math.abs(c.v) > 6 && job.warned <= 0) { job.warned = 10; job.mistakes++; fine(200, 'Far too fast, you nearly hit them.'); }
+    }
     if (!s.action && ready(s)) void advance();
   }
 
-  for (const v of mine) poseCar(v, dt);
+  for (const v of [truck, logger]) poseCar(v, dt);
+  const res = job?.def.id === 'rescue' ? job : null; swimmer.root.visible = !!res && res.at > 0;
+  if (res?.at === 1) { const q = swimmerAt(res.seed); swimmer.root.position.set(q.x, SEA - 1.25 + 0.1 * Math.sin(clock * 1.3), q.z); swimmer.root.rotation.set(0.1, clock * 0.2, 0); swimmer.pose(clock * 7, 0.9); }
+  else if (res) { swimmer.root.position.set(0.4, 0.95, -3.4).applyEuler(boat.m.root.rotation).add(boat.m.root.position); swimmer.root.rotation.set(-Math.PI / 2, boat.h, 0, 'YXZ'); swimmer.pose(0, 0); }
   const h = hero.p.root;
   if (c) { const [x, y, z] = c.m.seat; h.position.set(x, y - 0.35, z).applyEuler(c.m.root.rotation).add(c.m.root.position); h.rotation.copy(c.m.root.rotation); hero.p.pose(0, 0, true); }
+  else if (swimming) { const f = Math.min(1, hero.stride * 1.3); h.position.set(hero.x, hero.y + 1.2 * f + 0.06 * Math.sin(clock * 1.5), hero.z); h.rotation.set(1.3 * f, hero.h, 0, 'YXZ'); hero.p.pose(hero.phase, Math.max(0.35, hero.stride)); }
   else { h.position.set(hero.x, hero.y, hero.z); h.rotation.set(0, hero.h, 0); hero.p.pose(hero.phase, hero.stride); }
   for (const m of world.moving) m.tick(clock, dt);
   const m4 = new T.Matrix4(); puff.forEach((q, i) => { q.life -= dt; q.y += q.up * dt; q.x += dt * 0.8; const f = Math.max(0, q.life / q.max); m4.makeScale(1, 1, 1).scale(new T.Vector3().setScalar(q.life > 0 ? q.size * (1.5 - f) * Math.min(1, f * 3) : 0)).setPosition(q.x, q.y, q.z); puffs.setMatrixAt(i, m4); }); puffs.instanceMatrix.needsUpdate = true;
-  audio.drive(c?.v ?? 0, !!c && live);
+  audio.drive(c === heli ? 19 + 6 * Math.sin(clock * 40) : c?.v ?? 0, !!c && live);
 }
 
 // ------------------------------------------------------------------ camera
@@ -293,11 +362,11 @@ function placeCamera(dt: number) {
     const a = clock * 0.035 + 2.6; eye.set(PLACES.rig.x + Math.cos(a) * 62, 17 + 5 * Math.sin(clock * 0.1), PLACES.rig.z + Math.sin(a) * 62); eye.y = Math.max(eye.y, height(eye.x, eye.z) + 3);
     camera.position.copy(eye); camera.lookAt(PLACES.rig.x, 15, PLACES.rig.z); return;
   }
-  const c = hero.car, target = new T.Vector3(me().x, (c ? c.y : hero.y) + (c ? 2 : 1.6), me().z), dist = c ? c.m.length * 1.4 + 4.2 + Math.abs(c.v) * 0.05 : 4.6;
+  const c = hero.car, target = new T.Vector3(me().x, (c ? c.y : hero.y) + (c ? 2 : 1.6), me().z), dist = c ? c.m.length * (c === heli ? 2 : 1.4) + 4.2 + Math.abs(c.v) * 0.05 : 4.6;
   const cp = Math.cos(look.pitch), dir = new T.Vector3(Math.sin(look.yaw) * cp, Math.sin(look.pitch), Math.cos(look.yaw) * cp);
   // Come closer rather than look through a wall.
-  let d = dist; for (let t = 0.8; t < dist; t += 0.35) { const x = target.x + dir.x * t, y = target.y + dir.y * t, z = target.z + dir.z * t; if (world.boxes.some((b) => y < b.h && Math.abs(x - b.x) < b.hx + 0.25 && Math.abs(z - b.z) < b.hz + 0.25)) { d = Math.max(1.2, t - 0.35); break; } }
-  const want = target.clone().addScaledVector(dir, d); want.y = Math.max(want.y, height(want.x, want.z) + 0.5);
+  let d = dist; for (let t = 0.8; t < dist; t += 0.35) { const x = target.x + dir.x * t, y = target.y + dir.y * t, z = target.z + dir.z * t; if (world.boxes.some((b) => y < b.h && y > (b.b ?? -9) && Math.abs(x - b.x) < b.hx + 0.25 && Math.abs(z - b.z) < b.hz + 0.25)) { d = Math.max(1.2, t - 0.35); break; } }
+  const want = target.clone().addScaledVector(dir, d); want.y = Math.max(want.y, height(want.x, want.z) + 0.5, SEA + 0.6);
   const snap = eye.distanceTo(want) > 40 ? 1 : Math.min(1, dt * (d < dist ? 25 : 12)); eye.lerp(want, snap); aim.lerp(target, aim.distanceTo(target) > 30 ? 1 : Math.min(1, dt * 18));
   shake = Math.max(0, shake - dt); camera.position.copy(eye); if (shake) camera.position.y += Math.sin(clock * 70) * shake * 0.3;
   camera.lookAt(aim);
@@ -305,13 +374,13 @@ function placeCamera(dt: number) {
 
 // ------------------------------------------------------------------ HUD
 const map = $<HTMLCanvasElement>('map'), mg = map.getContext('2d')!, MS = 260; map.width = map.height = MS;
-const chart = document.createElement('canvas'); chart.width = chart.height = 1000;
-{ const g = chart.getContext('2d')!; g.translate(500, 500); g.fillStyle = '#c99c66'; g.fillRect(-500, -500, 1000, 1000); g.fillStyle = '#d9b27c'; g.fillRect(-HALF, -HALF, HALF * 2, HALF * 2); g.lineCap = 'round'; for (const r of [...ROADS].reverse()) { g.strokeStyle = r.paved ? '#59606c' : '#a87c4c'; g.lineWidth = r.w + 3; g.beginPath(); g.moveTo(r.a.x, r.a.z); g.lineTo(r.b.x, r.b.z); g.stroke(); } g.strokeStyle = '#f7f7f2'; g.lineWidth = 2.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(LINE.x, LINE.from); g.lineTo(LINE.x, LINE.to); g.stroke(); g.setLineDash([]); g.fillStyle = '#3f4650'; for (const b of world.boxes) g.fillRect(b.x - b.hx, b.z - b.hz, b.hx * 2, b.hz * 2); g.fillStyle = '#e9ecef'; for (const b of world.circles) if (b.r > 3) { g.beginPath(); g.arc(b.x, b.z, b.r, 0, 7); g.fill(); } }
+const chart = document.createElement('canvas'); chart.width = 1500; chart.height = 1000;
+{ const g = chart.getContext('2d')!; g.translate(1000, 500); g.fillStyle = '#c99c66'; g.fillRect(-1000, -500, 1500, 1000); g.fillStyle = '#d9b27c'; g.fillRect(-HALF, -HALF, HALF * 2, HALF * 2); g.fillStyle = '#4fa9b8'; g.beginPath(); g.moveTo(-1000, -500); for (let z = -500; z <= 500; z += 10) g.lineTo(shore(z), z); g.lineTo(-1000, 500); g.fill(); g.lineCap = 'round'; for (const r of [...ROADS].reverse()) { g.strokeStyle = r.paved ? '#59606c' : '#a87c4c'; g.lineWidth = r.w + 3; g.beginPath(); g.moveTo(r.a.x, r.a.z); g.lineTo(r.b.x, r.b.z); g.stroke(); } g.strokeStyle = '#f7f7f2'; g.lineWidth = 2.5; g.setLineDash([6, 4]); g.beginPath(); g.moveTo(LINE.x, LINE.from); g.lineTo(LINE.x, LINE.to); g.stroke(); g.setLineDash([]); g.fillStyle = '#3f4650'; for (const b of world.boxes) g.fillRect(b.x - b.hx, b.z - b.hz, b.hx * 2, b.hz * 2); g.fillStyle = '#e9ecef'; for (const b of world.circles) if (b.r > 3) { g.beginPath(); g.arc(b.x, b.z, b.r, 0, 7); g.fill(); } }
 function drawMap() {
-  const p = me(), zoom = hero.car ? 1.15 : 1.7, g = mg, R = MS / 2; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, MS, MS); g.save(); g.beginPath(); g.arc(R, R, R - 3, 0, 7); g.clip(); g.fillStyle = '#c99c66'; g.fillRect(0, 0, MS, MS);
-  g.translate(R, R); g.rotate(look.yaw); g.scale(zoom, zoom); g.translate(-p.x, -p.z); g.drawImage(chart, -500, -500);
+  const p = me(), zoom = hero.car === heli || hero.car === boat ? 0.75 : hero.car ? 1.15 : 1.7, g = mg, R = MS / 2; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, MS, MS); g.save(); g.beginPath(); g.arc(R, R, R - 3, 0, 7); g.clip(); g.fillStyle = p.x < -300 ? '#4fa9b8' : '#c99c66'; g.fillRect(0, 0, MS, MS);
+  g.translate(R, R); g.rotate(look.yaw); g.scale(zoom, zoom); g.translate(-p.x, -p.z); g.drawImage(chart, -1000, -500);
   const dot = (q: P2, c: string, r: number) => { g.fillStyle = '#fff'; g.beginPath(); g.arc(q.x, q.z, (r + 2) / zoom, 0, 7); g.fill(); g.fillStyle = c; g.beginPath(); g.arc(q.x, q.z, r / zoom, 0, 7); g.fill(); };
-  for (const v of mine) if (v !== hero.car) dot(v, v === truck ? '#f26b2b' : '#1f7fc4', 6);
+  for (const v of mine) if (v !== hero.car) dot(v, v === truck ? '#f26b2b' : v === logger ? '#1f7fc4' : v === boat ? '#7a5fb0' : '#2f8f6b', 6);
   g.restore();
   const t = goal();
   if (t) { const dx = (t.x - p.x) * zoom, dz = (t.z - p.z) * zoom, a = look.yaw; let x = dx * Math.cos(a) - dz * Math.sin(a), y = dx * Math.sin(a) + dz * Math.cos(a); const l = Math.hypot(x, y), m = R - 16; if (l > m) { x *= m / l; y *= m / l; } g.fillStyle = '#ff3d1f'; g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.arc(R + x, R + y, 9, 0, 7); g.fill(); g.stroke(); }
@@ -323,19 +392,20 @@ function hud() {
   const s = step(), c = hero.car;
   setText('money', `$${save.money.toLocaleString('en')}`);
   const hh = Math.floor(save.hour), mm = Math.floor((save.hour % 1) * 6) * 10; setText('time', `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`);
-  setText('speed', c ? `${Math.round(Math.abs(c.v) * 3.6)} km/h` : ''); document.body.classList.toggle('driving', !!c);
+  setText('speed', c ? `${Math.round(Math.abs(c.v) * 3.6)} km/h` + (c === heli ? `, ${Math.max(0, Math.round(c.y))} m up` : '') : ''); setText('gas', c === heli ? 'Up' : 'Gas'); setText('brake', c === heli ? 'Down' : 'Brake'); document.body.classList.toggle('driving', !!c);
   const t = goal(), dist = t ? Math.round(far(t, me())) : 0;
   let text = s ? s.text : playing ? 'Free time. Explore, or tap Jobs.' : '';
   if (s && s.need === 'foot' && c && !s.hidden && far(s.at, c) < 25) text = 'Get out and continue on foot';
-  if (s && (s.need === 'pickup' || s.need === 'logger') && c?.id !== s.need) text = s.need === 'pickup' ? 'Get in the orange pickup' : 'Get in the white and blue logging truck';
+  const wanted = s && NEEDS[s.need]; if (wanted && c !== wanted) text = { pickup: 'Get in the orange pickup', logger: 'Get in the white and blue logging truck', boat: 'Get in the crew boat at the harbour pier', heli: 'Get in the helicopter by the camp', traffic: '' }[wanted.id];
+  if (s?.action && c && c === wanted && far(s.at, c) < s.r && Math.abs(c.v) > 3) text = 'Slow down';
   setText('goal', text); setText('dist', t && dist > 6 ? `${dist} m` : '');
   const left = job?.def.limit && !job.late ? Math.max(0, Math.ceil(job.def.limit - job.time)) : null; setText('timer', left === null ? '' : `${left} s`);
   const gas = $('gas-meter'), searching = job?.def.id === 'leak' && job.at === 1; gas.hidden = !searching;
   if (searching) { const v = Math.round(clamp(100 * (1 - (far(leakAt(job!.seed), me()) - 3) / 60), 0, 100)); setText('gas-value', c ? 'Off in vehicle' : `${v}%`); $('gas-fill').style.width = `${c ? 0 : v}%`; }
-  const talk = !c && people.some((q) => far(q, hero) < 3), a = s?.action && ready(s) ? s.action : talk ? 'Talk' : '';
+  const talk = !c && people.some((q) => far(q, hero) < 3 && Math.abs(q.y - hero.y) < 2), lift = liftHere(), a = s?.action && ready(s) ? s.action : lift >= 0 ? LIFT[lift].label : talk ? 'Talk' : '';
   $('act').hidden = !a; if (a) setText('act-label', a); $('act').classList.toggle('talk', a === 'Talk');
   const near = c ?? closeCar(); $('ride').hidden = !near; if (near) setText('ride-label', c ? 'Get out' : 'Get in');
-  beacon.visible = !!t && playing; if (t) { beacon.position.set(t.x, height(t.x, t.z), t.z); beacon.scale.setScalar(1).setX(1 + 0.08 * Math.sin(clock * 4)).setZ(1 + 0.08 * Math.sin(clock * 4)); }
+  beacon.visible = !!t && playing; if (t) { beacon.position.set(t.x, t.y ?? Math.max(height(t.x, t.z), SEA), t.z); beacon.scale.setScalar(1).setX(1 + 0.08 * Math.sin(clock * 4)).setZ(1 + 0.08 * Math.sin(clock * 4)); }
 }
 
 // ------------------------------------------------------------------ main loop
@@ -346,7 +416,7 @@ function tick(now: number) {
   if (document.hidden) return;
   if (!busy) simulate(dt);
   placeCamera(dt);
-  dark = world.setTime(save.hour, new T.Vector3(me().x, 0, me().z).lerp(new T.Vector3(PLACES.rig.x, 0, PLACES.rig.z), playing ? 0 : 1));
+  dark = world.setTime(save.hour, new T.Vector3(me().x, Math.max(0, hero.y), me().z).lerp(new T.Vector3(PLACES.rig.x, 0, PLACES.rig.z), playing ? 0 : 1));
   const c = hero.car; lamp.intensity = c ? dark * 160 : 0; if (c) { lamp.position.set(c.x + Math.sin(c.h) * 3, c.y + 1.4, c.z + Math.cos(c.h) * 3); lamp.target.position.set(c.x + Math.sin(c.h) * 20, c.y, c.z + Math.cos(c.h) * 20); }
   if (frame % 2 === 0) { hud(); if (playing) drawMap(); }
   // Keep it smooth on slower phones: lower the resolution first, then drop shadows. Must come before drawing, because resizing clears the screen.
@@ -359,4 +429,4 @@ requestAnimationFrame(tick);
 addEventListener('pagehide', store);
 $('loading').remove();
 // Used by the automated play test.
-Object.assign(window, { __game: { hero, truck, logger, save, look, traffic, people, info: () => ({ job: job && { id: job.def.id, at: job.at, seed: job.seed, mistakes: job.mistakes, step: step() }, busy, ratio, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), sim: (s: number) => { for (let i = 0; i < s * 30; i++) if (!busy) simulate(1 / 30); hud(); } } });
+Object.assign(window, { __game: { hero, truck, logger, boat, heli, save, look, traffic, people, info: () => ({ job: job && { id: job.def.id, at: job.at, seed: job.seed, mistakes: job.mistakes, step: step() }, busy, ratio, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), sim: (s: number) => { for (let i = 0; i < s * 30; i++) if (!busy) simulate(1 / 30); hud(); } } });

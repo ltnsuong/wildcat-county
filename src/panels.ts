@@ -73,6 +73,19 @@ export function cardPicture(fault: E.PumpFault) {
   return c;
 }
 
+export function hydratePicture(line: E.GasLine) {
+  const { c, g } = canvas(420, 260, 'Pressure and temperature along the gas line, with the hydrate line'), X = (t: number) => 50 + (t / 40) * 355, Y = (p: number) => 218 - (p / 90) * 200;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 420, 260); g.strokeStyle = '#d5dbe1'; g.fillStyle = '#3b4552'; g.textAlign = 'center';
+  for (let t = 0; t <= 40; t += 10) { g.beginPath(); g.moveTo(X(t), Y(0)); g.lineTo(X(t), Y(90)); g.stroke(); g.fillText(String(t), X(t), 234); } g.textAlign = 'right'; for (let p = 0; p <= 90; p += 30) { g.beginPath(); g.moveTo(X(0), Y(p)); g.lineTo(X(40), Y(p)); g.stroke(); g.fillText(String(p), 44, Y(p) + 4); }
+  g.beginPath(); g.moveTo(X(0), Y(90)); for (let p = 90; p >= 11; p -= 1) g.lineTo(X(Math.max(0, E.hydrateTemp(p))), Y(p)); g.closePath(); g.fillStyle = '#cfe6fb'; g.fill();
+  g.beginPath(); for (let p = 90; p >= 11; p -= 1) g[p === 90 ? 'moveTo' : 'lineTo'](X(Math.max(0, E.hydrateTemp(p))), Y(p)); g.strokeStyle = '#1f5fd0'; g.lineWidth = 2.5; g.stroke(); g.fillStyle = '#1f5fd0'; g.textAlign = 'left'; g.fillText('Hydrate forms', X(0) + 8, Y(82));
+  const pts: [number, number, string][] = [[34, line.bar + 6, 'Wellhead'], [line.sea, line.bar, 'Sea floor'], [12, line.bar - 12, 'Tanks end']];
+  g.strokeStyle = '#e0401c'; g.lineWidth = 3; g.beginPath(); pts.forEach(([t, p], i) => g[i ? 'lineTo' : 'moveTo'](X(t), Y(p))); g.stroke();
+  for (const [t, p, n] of pts) { g.fillStyle = '#e0401c'; g.beginPath(); g.arc(X(t), Y(p), 5, 0, 7); g.fill(); g.fillStyle = '#17202b'; const end = n === 'Tanks end'; g.textAlign = end ? 'left' : 'center'; g.fillText(n, X(t) + (end ? 8 : 0), Y(p) + (end ? 18 : -12)); }
+  g.fillStyle = '#3b4552'; g.textAlign = 'center'; g.fillText('Temperature, °C', 228, 253); g.save(); g.translate(13, 118); g.rotate(-Math.PI / 2); g.fillText('Pressure, bar', 0, 0); g.restore();
+  return c;
+}
+
 const TRACKS = { depth: [0, 46], gr: [46, 156], rt: [156, 278], dn: [278, 420] } as const, LH = 330, TOP = 44;
 function drawLog(g: CanvasRenderingContext2D, top: number, samples: E.LogSample[], zones?: E.Zone[], reveal = false, tool?: number) {
   const y = (d: number) => TOP + ((d - top) / E.LOG_LENGTH) * (LH - TOP - 6), W = 420;
