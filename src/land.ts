@@ -1,4 +1,5 @@
 /** Rules for the countries beyond the first valley: fields, buildings, contracts and levels. Pure, no drawing. All numbers are game values. */
+import type { Task } from './duties';
 import { rng } from './match';
 export type Good = 'oil' | 'gas' | 'fuel' | 'lng';
 export const GOODS_LIST: Good[] = ['oil', 'gas', 'fuel', 'lng'];
@@ -39,6 +40,8 @@ export interface Contract { k: Goal; need: number; b?: BuildId; n: number }
 export interface Land {
   i: number; plots: Plot[]; areas: number; b: Partial<Record<BuildId, number>>; stock: Record<Good, number>; plant: { fuel: number; lng: number };
   order: Partial<Record<Good, { need: number; rush: number }>>; count: { sales: number; games: number; earned: number; repairs: number }; open: Contract[]; next: number; won: number; seen: number; owed: number;
+  /** Jobs that the oilman has finished here, and the one he is working on. */
+  jobs?: number; task?: Task | null;
 }
 export const AREAS = 6, PER = 4, FINISH = 12;
 const blank = (): Plot => ({ s: 0, p: 'oil', size: 1, lv: 0, ready: 0 });

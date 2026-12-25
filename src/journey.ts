@@ -1,5 +1,5 @@
 /** The endless part: player level, the world map, the games room, and every country after the first valley. */
-import { areaAt, makeAbroad, plotAt, SITE } from './abroad';
+import { areaAt, makeAbroad, plotAt, roadTime, SITE, stopAt } from './abroad';
 import { makeBoard, type Screen } from './board';
 import { play } from './chime';
 import type { Who } from './content';
@@ -10,6 +10,7 @@ import { placeOf } from './places';
 import * as L from './land';
 import { bank, prize, type Endless } from './levels';
 import * as A from './accidents';
+import * as D from './duties';
 import { ENDLESS, ENDLESS_IDS } from './more';
 import { COIN, portrait, STAR } from './portrait';
 import { ARROW, GLOBE, icon, side } from './town';
@@ -25,6 +26,8 @@ const FACE: Record<L.Good, Who[]> = { oil: ['linh', 'rosa', 'marta', 'linh', 'ro
 const LENS = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="20" cy="20" r="13" fill="#d9f0f8" stroke="#46525e" stroke-width="5"/><path d="M30 30l13 13" stroke="#8a5a34" stroke-width="7" stroke-linecap="round"/></svg>', BIT = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M20 3h8v20h-8z" fill="#8d9aa6"/><path d="M12 22h24l-12 22z" fill="#d23c2e"/><path d="M15 28l16-4M19 36l10-4" stroke="#fff" stroke-width="3"/></svg>', LOCK = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 22v-7a10 10 0 0 1 20 0v7" fill="none" stroke="#46525e" stroke-width="5"/><rect x="9" y="21" width="30" height="22" rx="5" fill="#f0a01e"/></svg>', WRENCH = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M40 12a11 11 0 0 1-15 13L12 40a5 5 0 0 1-6-6l15-13A11 11 0 0 1 34 6l-7 7 1 6 6 1z" fill="#fff"/></svg>', UP = ARROW, CRANE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 44V8h28v5H17v31z" fill="#f0a01e"/><path d="M34 13v10" stroke="#46525e" stroke-width="3"/><path d="M26 23h16v11H26z" fill="#1f7fc4"/><path d="M5 40h38v5H5z" fill="#46525e"/></svg>';
 /** A small landscape for the world map. */
 const scenery = (n: number) => { const p = placeOf(n), home = n < 0, sea = !home && L.country(n).sea, sky = home ? '#cfeaf3' : p.sky, hill = home ? '#d58a55' : p.hill, land = home ? '#86c25a' : p.ground[0]; return `<svg viewBox="0 0 120 76" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M0 0h120v76H0z" fill="${sky}"/><circle cx="76" cy="14" r="7" fill="#ffe27a"/><path d="M0 52q22-20 44-5 20-16 44-3 16-9 32 0v32H0z" fill="${hill}"/>${home ? '' : p.picture}<path d="M0 58q50-10 120 0v18H0z" fill="${sea ? p.water : land}"/>${sea ? '<path d="M46 64l3-14h22l3 14" fill="none" stroke="#d23c2e" stroke-width="3"/><path d="M43 46h34v5H43z" fill="#46525e"/><path d="M56 46l4-15 4 15z" fill="none" stroke="#fff" stroke-width="2.500"/>' : '<path d="M50 68l7-16 7 16" fill="none" stroke="#46525e" stroke-width="3"/><path d="M42 56l30-9v7l5 2v-12l-4-3-31 10z" fill="#d23c2e"/>'}</svg>`; };
+const BOX = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 17l19-9 19 9v20l-19 8-19-8z" fill="#c98f4e"/><path d="M5 17l19 8 19-8-19-9z" fill="#e9b878"/><path d="M24 25v20" stroke="#8a5a34" stroke-width="3"/></svg>', HAND = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 5h22v16H13z" fill="#e9b878"/><path d="M22 5h4v16h-4z" fill="#8a5a34"/><path d="M4 28h9l12 3c5 1 4 6 0 6h-7 9l12-7c5-2 7 3 3 6L28 45H13l-9-3z" fill="#f3cba9" stroke="#8a5a34" stroke-width="2"/></svg>', HELMET = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 30a16 16 0 0 1 32 0z" fill="#ffcf33"/><path d="M20 13h8v17h-8z" fill="#f0a01e"/><rect x="3" y="29" width="42" height="7" rx="3.500" fill="#f0a01e"/></svg>';
+const STEP: Record<D.Kind, string> = { take: BOX, look: LENS, give: HAND, work: `<i class="red">${WRENCH}</i>` };
 const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)], $n = (n: number) => `$${L.short(n)}`;
 
 export function makeJourney(h: JourneyHost) {
@@ -33,7 +36,7 @@ export function makeJourney(h: JourneyHost) {
   const root = document.querySelector<HTMLElement>('#land')!, view = makeAbroad(); const nation = N.settle((w.nation ??= N.freshNation())); L.goodName.bonus = N.bonus(nation); let mend = 0, scan = 0, land: L.Land | null = null, busy = false, gaming = false, trouble = 0, helped = 0, barKey = '', saveIn = 5, clock = 0;
   root.innerHTML = `<div class="pins"></div><header><button class="walk lv" data-do="level"></button><span class="chip" id="l-coins">${COIN}<b></b></span><b class="where"></b></header>${side([['world', GLOBE, 'World'], ['home', HOUSE, 'Home']])}<p class="b-tip" role="status"></p><footer><div class="stores"></div><div class="nowbar"></div></footer>`;
   const b = makeBoard(root, { screen: h.screen, calm: h.calm, origin: { x: 0, z: 0 }, dist: () => (innerWidth < innerHeight ? 60 : 50), clamp(g) { g.x = Math.min(52, Math.max(-52, g.x)); g.z = Math.min(56, Math.max(-46, g.z)); }, click: (k, id, from) => { if (!busy) act[k]?.(id, from); },
-    ground(x, y) { if (busy || !land) return; const l = land, far = (p: { x: number; z: number }) => { const s = h.screen(p.x, 1.5, p.z); return s.ok ? Math.hypot(s.x - x, s.y - y) : 999; }, all: [number, () => void][] = l.plots.slice(0, l.areas * L.PER).map((_, k) => [far(plotAt(k)), () => void plotSheet(k)]); for (const id of Object.keys(l.b) as L.BuildId[]) all.push([far({ x: SITE[id][0], z: SITE[id][1] }), () => void buildSheet(id)]); const top = all.sort((p, q) => p[0] - q[0])[0]; if (top && top[0] < 46) top[1](); } });
+    ground(x, y) { if (busy || !land) return; const l = land, far = (p: { x: number; z: number }) => { const s = h.screen(p.x, 1.5, p.z); return s.ok ? Math.hypot(s.x - x, s.y - y) : 999; }, all: [number, () => void][] = [[far(view.man.at), () => act.job('', new DOMRect())], ...l.plots.slice(0, l.areas * L.PER).map((_, k): [number, () => void] => [far(plotAt(k)), () => void plotSheet(k)])]; for (const id of Object.keys(l.b) as L.BuildId[]) all.push([far({ x: SITE[id][0], z: SITE[id][1] }), () => void buildSheet(id)]); const top = all.sort((p, q) => p[0] - q[0])[0]; if (top && top[0] < 46) top[1](); } });
   const { q, tip } = b, store = (g: L.Good) => q(`.store[data-p="${g}"]`), open = () => 'loading' in v.done, unlocked = (i: number) => open() && (i === 0 || (!!w.lands[i - 1] && L.finished(w.lands[i - 1]))), rich = (c: number) => h.save.money >= c, top = () => Math.max(0, ...Object.keys(w.lands).map(Number));
   /** Only one card at a time; the world behind it keeps running. */
   const card = async (html: string) => { busy = true; const r = await h.card(html); busy = false; return r; }, close = '<button class="x" data-v="0" aria-label="Close">×</button>';
@@ -65,7 +68,7 @@ export function makeJourney(h: JourneyHost) {
   const PUZ = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 6h16v16H6z" fill="#e8413a"/><path d="M26 6h16v16H26z" fill="#1f8fd0"/><path d="M6 26h16v16H6z" fill="#f0a01e"/><path d="M34 25l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" fill="#ffd23c" stroke="#c98200"/></svg>';
 
   // ---- travelling
-  function enter(l: L.Land) { nat.show(false); h.home(false); w.last = l.i; if (land && land !== l) land.seen = Date.now(); land = l; w.at = l.i; L.away(l, (Date.now() - l.seen) / 1000); l.seen = Date.now(); view.load(l); view.crowd.big(true); view.crowd.rest(Math.max(0.6, 2 - 0.2 * (l.b.airport ?? 0))); view.crowd.clients(line()); barKey = ''; shown = null; look = 0; skipped.clear(); trouble = mend = 0; b.look(0, innerWidth < innerHeight ? 2 : 6, true); b.show(true); l.open = l.open.map((c) => ((c.k as string) === 'games' ? L.contract(l) : c)); q('.where').textContent = L.title(l.i); const got = Math.floor(l.owed); if (got >= 10) { l.owed = 0; h.save.money += got; tip(`While you were away, ${L.title(l.i)} earned ${$n(got)}.`, 6000); } h.store(); }
+  function enter(l: L.Land) { nat.show(false); h.home(false); w.last = l.i; if (land && land !== l) land.seen = Date.now(); land = l; w.at = l.i; L.away(l, (Date.now() - l.seen) / 1000); l.seen = Date.now(); view.load(l); view.crowd.big(true); view.crowd.rest(Math.max(0.6, 2 - 0.2 * (l.b.airport ?? 0))); view.crowd.clients(line()); barKey = ''; shown = null; look = 0; there = false; restJob = clock + 12; skipped.clear(); trouble = mend = 0; b.look(0, innerWidth < innerHeight ? 2 : 6, true); b.show(true); l.open = l.open.map((c) => ((c.k as string) === 'games' ? L.contract(l) : c)); q('.where').textContent = L.title(l.i); const got = Math.floor(l.owed); if (got >= 10) { l.owed = 0; h.save.money += got; tip(`While you were away, ${L.title(l.i)} earned ${$n(got)}.`, 6000); } h.store(); }
   function goHome() { if (land) land.seen = Date.now(); land = null; w.at = -1; nat.show(false); b.show(false); h.home(true); h.store(); }
   /** The player's own country. The money earned abroad is spent there. */
   function goNation() {
@@ -110,6 +113,28 @@ export function makeJourney(h: JourneyHost) {
     const ok = l.plots.map((_, k) => k).filter((k) => l.plots[k].s === 2); if (ok.length < 2 || l.plots.some((p) => p.broken)) return; const k = pick(ok);
     if (Math.random() < A.SHARE * chance) { void accident(l, k, 'field'); return; } if (l !== land) return; l.plots[k].broken = true; play.no(); tip('A well has broken down! Tap the red wrench to repair it.');
   }
+  // ---- jobs for the oilman
+  let there = false, restJob = 12; const asker = (n: number) => L.GOODS_LIST[n % 4], spotOf = (l: L.Land, j: D.Task) => { const p = D.stopsOf(l, j.n)[j.step][0]; return stopAt(p, j.plots[p === 'well2' ? 1 : 0]); };
+  const placeName = (l: L.Land, p: D.Place) => ({ office: 'field office', market: 'market', village: 'village', tanks: 'tanks', well: L.country(l.i).sea ? 'platform' : 'well', well2: L.country(l.i).sea ? 'next platform' : 'next well', far: L.country(l.i).sea ? 'beach' : 'end of the road' })[p];
+  async function jobCard() {
+    const l = land!; if (!D.canWork(l)) { tip('The oilman gets his first job as soon as a well is producing.'); return; } const n = l.jobs ?? 0, d = D.dutyOf(l, n), g = asker(n), stops = D.stopsOf(l, n), next = D.begin(l, n); next.left = D.timeFor(l, n, roadTime(l, next, view.man.at));
+    const r = await card(`<div class="card"><header class="end">${close}</header><p class="tag">Job ${n + 1} in ${L.title(l.i)}</p><h2>${d.title}</h2><div class="wish"><i class="face">${portrait(face(g))}</i><p><b>${name(g)}:</b> ${d.hi}</p></div><p class="ask">${stops.length} stops and one question. Be back within ${next.left} seconds for a bonus.</p><p class="reward">${$n(D.payFor(l, n))} ${COIN}</p><button class="go" data-v="1">Take the job</button></div>`);
+    if (!r || land !== l) return; l.task = next; there = false; h.store(); drive();
+  }
+  /** Sends the oilman to his next stop. */
+  function drive() { const l = land!, j = l.task; if (!j || there) return; view.man.go(spotOf(l, j), () => { there = true; }); }
+  /** One tap on the job: go there, or do a piece of the work. */
+  function job() { const l = land!, j = l.task; if (!j) { void jobCard(); return; } if (!there) { drive(); return; } if (view.man.moving) return; const [, kind] = D.stopsOf(l, j.n)[j.step]; if (kind !== 'work') return; j.hits++; view.man.hit(); play.pop(1); if (j.hits >= D.tapsFor(j.n, kind)) void ready(); }
+  async function ready() {
+    const l = land!, j = l.task!, d = D.dutyOf(l, j.n), stops = D.stopsOf(l, j.n), kind = stops[j.step][1]; there = false; j.hits = 0; view.man.carry(kind === 'take'); play.build();
+    if (j.step === 1) {
+      const ways = d.ways.map((t, i) => ({ t, i })).sort(() => Math.random() - 0.5), r = await card(`<div class="card"><p class="tag">${d.title}</p><h2>${d.ask}</h2><div class="ways">${ways.map((q) => `<button class="way" data-v="${q.i + 1}">${q.t}</button>`).join('')}</div></div>`); j.ok = r === 1; (j.ok ? play.win : play.lose)();
+      await card(`<div class="card"><p class="tag">${j.ok ? 'Right' : 'Not quite'}</p><h2>${d.ways[0]}</h2><p>${d.why}</p>${j.ok ? '' : '<p class="ask">This job pays half now. Finish it anyway.</p>'}<button class="go" data-v="1">Go on</button></div>`); if (l.task !== j) return;
+    }
+    if (++j.step < stops.length) { h.store(); if (land === l) drive(); return; }
+    const fast = j.left > 0, c = D.payFor(l, j.n, j.ok, fast), more = D.payFor(l, j.n + 1); l.task = null; l.jobs = j.n + 1; restJob = clock + 45; h.save.money += c; gain(j.ok ? 40 : 20); h.store(); play.coin(); view.man.carry(false); shown = null; look = 0;
+    await card(`<div class="card"><div class="bigico">${HELMET}</div><p class="tag">Job done</p><h2>${d.title}</h2><p>${j.ok ? 'Right answer' : 'Wrong answer: half the pay'}. ${fast ? 'Back in time: 50% bonus.' : 'Too late for the bonus.'}</p><p class="reward">${$n(c)} ${COIN}</p><p class="ask">The next job pays ${$n(more)}.</p><button class="go" data-v="1">Good</button></div>`);
+  }
   async function explore(k: number) {
     const l = land!, p = l.plots[k], c = L.costs.explore(l);
     pay(c); if (Math.random() < A.risk(l, 'explore') * chance) await accident(l, k, 'drill'); const hit = L.explore(l, k); gain(20); redraw(); (hit ? play.win : play.lose)();
@@ -146,14 +171,16 @@ export function makeJourney(h: JourneyHost) {
   }
 
   // ---- the game suggests what to do next
-  type Hint = Idea | { k: 'travel' | 'home'; coins: 0 };
-  let shown: Hint | null = null, look = 0; const skipped = new Map<string, number>(), key = (i: Hint) => (i.k === 'travel' || i.k === 'home' ? i.k : keyOf(i as Idea));
+  type Hint = Idea | { k: 'travel' | 'home' | 'duty'; coins: 0 };
+  let shown: Hint | null = null, look = 0; const skipped = new Map<string, number>(), key = (i: Hint) => (i.k === 'travel' || i.k === 'home' || i.k === 'duty' ? i.k : keyOf(i as Idea));
   /** After three contracts abroad it is time to take the money home. */
   const homesick = (l: L.Land) => l.won - (nation.trips[l.i] ?? 0) >= 3 && h.save.money >= 1.5 * N.plans(nation)[0].coins;
   /** The present suggestion stays until it is done, unless something more important comes up. */
   function suggest(l: L.Land) {
     const all: Hint[] = ideas(l, h.save.money), at = all.findIndex((i) => i.k !== 'claim'); if (L.finished(l) && !w.lands[l.i + 1]) all.splice(Math.max(0, at), 0, { k: 'travel', coins: 0 }); if (homesick(l)) all.splice(Math.max(0, at), 0, { k: 'home', coins: 0 }); for (const [k, t] of skipped) if (clock > t) skipped.delete(k);
-    /* Skipped by the title the player saw: two wells to drill are the same idea */ let free = all.filter((i) => !skipped.has(words(i).title)); if (!free.length) { const last = [...skipped.keys()].at(-1); skipped.clear(); free = all.filter((i) => words(i).title !== last); if (!free.length) free = all; } const top = free[0], same = shown && free.find((i) => key(i) === key(shown!)); shown = same && same.k !== 'game' && !['claim', 'fix', 'travel', 'home'].includes(top.k) ? same : top;
+    // A job comes before a game when the money is short, and otherwise after the best two ideas
+    if (D.canWork(l) && clock > restJob) { const g = all.findIndex((i) => i.k === 'game'), from = all.findIndex((i) => i.k !== 'claim' && i.k !== 'fix'); all.splice(from < 0 ? all.length : Math.min(g < 0 ? 99 : g, from + 2), 0, { k: 'duty', coins: 0 }); }
+    /* Skipped by the title the player saw: two wells to drill are the same idea */ let free = all.filter((i) => !skipped.has(words(i).title)); if (!free.length) { const last = [...skipped.keys()].at(-1); skipped.clear(); free = all.filter((i) => words(i).title !== last); if (!free.length) free = all; } const top = free[0], same = shown && free.find((i) => key(i) === key(shown!)); shown = same && same.k !== 'game' && same.k !== 'duty' && !['claim', 'fix', 'travel', 'home'].includes(top.k) ? same : top;
   }
   const place = (i: Hint): { x: number; z: number } | null => (i.k === 'game' ? place(i.then) : i.k === 'build' ? { x: SITE[i.b][0], z: SITE[i.b][1] } : i.k === 'area' ? areaAt(land!.areas) : 'plot' in i ? plotAt(i.plot) : null);
   function words(i: Hint): { art: string; title: string; why: string; go: string } {
@@ -161,6 +188,7 @@ export function makeJourney(h: JourneyHost) {
     switch (i.k) {
       case 'home': { const p = N.plans(nation)[0]; return { art: HOUSE, title: 'Take the money home', why: `Your own country needs ${p.b === 'homes' ? 'homes' : `${/^[AO]/.test(N.HOMES[p.b].name) ? 'an' : 'a'} ${N.HOMES[p.b].name.toLowerCase()}`}. Build it with ${$n(p.coins)}.`.replace(/ a shops/, ' shops'), go: 'Fly<br>home' }; }
       case 'travel': return { art: GLOBE, title: `Travel to ${L.title(l.i + 1)}`, why: 'This country is complete. The next one is waiting.', go: 'Travel' };
+      case 'duty': { const n = l.jobs ?? 0; return { art: HELMET, title: `Job: ${D.dutyOf(l, n).title}`, why: `${name(asker(n))} needs our oilman.`, go: `Job<br>${$n(D.payFor(l, n))}` }; }
       case 'claim': { const c = l.open.find((x) => x.n === i.n)!, g = L.prize(l, c); return { art: `<i class="big">${STAR}</i>`, title: `Done: ${L.says(c).replace(/^Build: /, '')}`, why: `Your reward is ${$n(g)}.`, go: 'Take' }; }
       case 'fix': return { art: `<i class="red">${WRENCH}</i>`, title: 'Repair the broken well', why: 'It stands still until it is repaired.', go: `Repair<br>${price}` };
       case 'explore': return { art: LENS, title: 'Look for oil and gas', why: goal && l.open.some((c) => c.k === 'wells') ? 'You need more wells.' : 'Shoot seismic and drill a test well.', go: `Explore<br>${price}` };
@@ -173,7 +201,7 @@ export function makeJourney(h: JourneyHost) {
   }
   async function follow() {
     const i = shown, l = land; if (!i || !l || busy || gaming) return; if (!rich(i.coins)) { play.no(); return; } const p = place(i); if (p) b.look(p.x, p.z + 8); skipped.clear(); shown = null; look = 0;
-    if (i.k === 'travel') await travel(l.i + 1); else if (i.k === 'home') goNation(); else await perform(i as Idea);
+    if (i.k === 'duty') await jobCard(); else if (i.k === 'travel') await travel(l.i + 1); else if (i.k === 'home') goNation(); else await perform(i as Idea);
   }
   async function perform(i: Idea): Promise<void> {
     const l = land!; if (i.k === 'claim') { const c = l.open.find((x) => x.n === i.n); if (c) await take(c); } else if ('plot' in i) await { fix: repair, explore, drill, upgrade }[i.k](i.plot); else if (i.k === 'area') openArea(); else if (i.k === 'build') construct(i.b); else if (i.k === 'game' && (await earn(i.missing))) await perform(i.then);
@@ -197,7 +225,8 @@ export function makeJourney(h: JourneyHost) {
     for (const g of L.GOODS_LIST) { const o = l.order[g], c = view.crowd.guest(g); if (o && c && L.autoSells(l, g) && l.stock[g] >= o.need) sale(g, spot(c.x, 4, c.z), true); }
   }
   const act: Record<string, (id: string, from: DOMRect) => void> = {
-    do(id) { play.tap(); ({ world, home: goNation, follow, other: () => { if (shown) { const t = words(shown).title; skipped.delete(t); skipped.set(t, clock + 90); shown = null; look = 0; } }, show: () => { const p = shown && place(shown); if (p) b.look(p.x, p.z + 8); }, level: () => tip(rank()) } as Record<string, () => unknown>)[id]?.(); },
+    job: () => { play.tap(); job(); },
+    do(id) { play.tap(); ({ world, home: goNation, follow, job, stop: () => { land!.task = null; there = false; restJob = clock + 45; view.man.carry(false); h.store(); tip('The job can wait. The oilman keeps it for later.'); }, other: () => { if (shown) { const t = words(shown).title; skipped.delete(t); skipped.set(t, clock + 90); shown = null; look = 0; } }, show: () => { if (land!.task) { const p = spotOf(land!, land!.task); b.look(p.x, p.z + 6); return; } const p = shown && place(shown); if (p) b.look(p.x, p.z + 8); }, level: () => tip(rank()) } as Record<string, () => unknown>)[id]?.(); },
     site: (id) => void buildSheet(id as L.BuildId),
     well(id, from) { const l = land!, g = l.plots[+id].p, n = L.collect(l, +id); if (!n) { play.no(); tip('Your tanks are full. Sell something, or build more tanks.'); return; } play.pop(2); view.empty(`well${id}`); b.fly(from, store(g).getBoundingClientRect(), icon(g), 5, () => { b.bump(store(g)); play.coin(); }); gain(1); helped |= 1; },
     plant(id, from) { const g = id as 'fuel' | 'lng'; if (!L.collectPlant(land!, g)) { play.no(); tip('Your tanks are full. Sell something, or build more tanks.'); return; } play.pop(2); view.empty(g); b.fly(from, store(g).getBoundingClientRect(), icon(g), 5, () => { b.bump(store(g)); play.coin(); }); gain(1); },
@@ -221,7 +250,8 @@ export function makeJourney(h: JourneyHost) {
       const l = land; if (!l) return; clock += dt; L.run(l, dt); l.seen = Date.now(); view.tick(t, dt, h.calm, b.at); if ((saveIn -= dt) < 0) { saveIn = 5; h.store(); }
       if ((scan += dt) > 0.4) { scan = 0; automatic(l); }
       crew(l, dt);
-      if (!busy && !gaming && L.wells(l).length > 1 && (trouble += dt) > L.calm(l)) { trouble = 0; mishap(l); }
+      const j = l.task; if (j && !busy && !gaming) { j.left = Math.max(0, j.left - dt); if (view.man.moving) b.look(view.man.at.x, view.man.at.z + 5); else if (there && D.stopsOf(l, j.n)[j.step][1] !== 'work') void ready(); }
+      if (!busy && !gaming && !j && L.wells(l).length > 1 && (trouble += dt) > L.calm(l)) { trouble = 0; mishap(l); }
     },
     /** Runs after the camera has moved, so that the bubbles stay in place. */
     draw(dt: number) {
@@ -235,11 +265,13 @@ export function makeJourney(h: JourneyHost) {
         if (n) b.pin(`site:${id}`, `up${ok ? ' can' : ''}${sign}`, `${UP}<b>${n}</b>`, label, x - 6, 0.5, z + 5); else b.pin(`site:${id}`, `spot new${sign}`, `${CRANE}<b>${L.BUILDS[id].name}</b>`, label, x, 1, z); }
       for (const g of ['fuel', 'lng'] as const) { const cap = L.plantCap(l, g), [x, z] = SITE[g === 'fuel' ? 'refinery' : 'lng']; if (cap && !L.autoPlant(l, g) && l.plant[g] >= cap * 0.25) b.pin(`plant:${g}`, l.plant[g] >= cap * 0.99 ? 'give full' : 'give', `${icon(g)}<b>${L.short(l.plant[g])}</b>`, `Collect ${NAME[g][0]}`, x + 1, 3.4, z + 3.4); }
       for (const g of line()) { const c = view.crowd.guest(g); if (!c || c.z < b.at.z - 22) continue; const o = L.makes(l, g) ? l.order[g] : undefined, ok = !!o && l.stock[g] >= o.need; b.pin(`client:${g}`, `buy${ok ? ' ok' : ''}${o?.rush ? ' rush' : ''}`, `<i class="face">${portrait(face(g))}</i>${icon(g)}<b>${!o ? 'Wanted' : ok ? $n(L.worth(l, g)) : `${L.short(Math.min(l.stock[g], o.need))}/${L.short(o.need)}`}</b>${o?.rush ? `<u>Double pay ${Math.ceil(o.rush)}s</u>` : o && L.autoSells(l, g) ? '<u class="auto">Automatic</u>' : ''}${o && !ok ? `<em style="--f:${Math.floor((l.stock[g] / o.need) * 20) * 5}%"></em>` : ''}`, `${name(g)} wants ${NAME[g][0]}${ok ? ', ready to sell' : ''}`, c.x, 5.4, c.z); }
+      const j = l.task, m = view.man.head, stop = j ? D.stopsOf(l, j.n)[j.step] : null, left = j && there && stop![1] === 'work' ? D.tapsFor(j.n, 'work') - j.hits : 0;
+      if (j) { const p = spotOf(l, j); if (!view.man.moving && !there) b.pin('job:go', 'must here', STEP[stop![1]], stop![2], p.x, 3, p.z); else if (left) b.pin('job:do', 'must here', `${WRENCH}<b>${left}</b>`, `${stop![2]}, ${left} more taps`, m.x, m.y, m.z); } else if (D.canWork(l) && clock > restJob) b.pin('job:new', 'spot new', `${HELMET}<b>Job</b>`, 'A job for the oilman', m.x, m.y, m.z);
       b.end();
-      const made = L.GOODS_LIST.filter((g) => L.makes(l, g)), say = shown && words(shown), now = [made.join(), mark, say?.title, say?.why, say?.go].join('|');
+      const made = L.GOODS_LIST.filter((g) => L.makes(l, g)), say = j ? { art: STEP[stop![1]], title: stop![2], why: `Stop ${j.step + 1} of ${D.stopsOf(l, j.n).length}, ${placeName(l, stop![0])}. <b class="left"></b>`, go: view.man.moving ? 'On the<br>way' : left ? 'Work' : 'Go' } : shown && words(shown), now = [made.join(), mark, say?.title, say?.why, say?.go].join('|');
       if (now !== barKey) { barKey = now; q('.stores').innerHTML = made.length ? `<button class="store" data-pin="store:clients" aria-label="Go to the clients"><svg viewBox="0 0 48 46" class="prod" aria-hidden="true"><circle cx="17" cy="14" r="8" fill="#7a3f8c"/><path d="M3 41c0-20 28-20 28 0z" fill="#7a3f8c"/><circle cx="34" cy="17" r="7" fill="#e8503a"/><path d="M27 41c0-6-1-11-3-14 10-5 21 0 21 14z" fill="#e8503a"/></svg><b>Clients</b></button>${made.map((g) => `<button class="store" data-p="${g}" data-pin="store:${g}" aria-label="${NAME[g][0]} in the tanks">${icon(g)}<b></b></button>`).join('')}` : '';
-        q('.nowbar').innerHTML = say ? `<div class="now idea"><button class="art" data-do="show" aria-label="Show the place">${say.art}</button><div><b>${say.title}</b><p>${say.why}</p></div><button class="go" data-do="follow">${say.go}</button></div><button class="go plain other" data-do="other">Other<br>idea</button>` : ''; if (say) b.bump(q('.idea .art')); }
-      b.text([['#l-coins b', $n(h.save.money)], ['.lv', badge()], ...made.map((g): [string, string] => [`.store[data-p="${g}"] b`, L.short(l.stock[g])])]);
+        q('.nowbar').innerHTML = say ? `<div class="now idea"><button class="art" data-do="show" aria-label="Show the place">${say.art}</button><div><b>${say.title}</b><p>${say.why}</p></div><button class="go" data-do="${j ? 'job' : 'follow'}">${say.go}</button></div><button class="go plain other" data-do="${j ? 'stop' : 'other'}">${j ? 'Stop<br>job' : 'Other<br>idea'}</button>` : ''; if (say) b.bump(q('.idea .art')); }
+      b.text([['#l-coins b', $n(h.save.money)], ['.lv', badge()], ['.idea .left', j ? (j.left > 0 ? `Bonus: ${Math.ceil(j.left)}s` : 'No bonus') : ''], ...made.map((g): [string, string] => [`.store[data-p="${g}"] b`, L.short(l.stock[g])])]);
       b.hint(!(helped & 1) && l.count.sales < 3 && l.plots.some((x) => x.s === 2 && x.lv < L.AUTO && x.ready > 9) ? 'Tap the goods at the well to collect them.' : '');
       const at0 = `${L.title(l.i)}${L.finished(l) ? '' : ` ${l.won}/${L.FINISH}`}`; if (q('.where').textContent !== at0) q('.where').textContent = at0;
     },

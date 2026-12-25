@@ -170,5 +170,5 @@ ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size
 }
 
 .card.alarm { border-top: 10px solid #d23c2e; } .loss { font-size: 18px; } .loss b { color: #b3261a; font-size: 24px; margin-left: 6px; font-variant-numeric: tabular-nums; }
-.ways { display: grid; gap: 8px; } .way { min-height: 52px; padding: 9px 14px; border-radius: 12px; border: 2px solid #b9c6cc; background: #fff; color: #17202b; font-size: 16px; line-height: 1.25; text-align: left; } .way:active { background: #e8eef1; }
+.left { white-space: nowrap; } .card .wish p { margin: 0; text-align: left; } .ways { display: grid; gap: 8px; } .way { min-height: 52px; padding: 9px 14px; border-radius: 12px; border: 2px solid #b9c6cc; background: #fff; color: #17202b; font-size: 16px; line-height: 1.25; text-align: left; } .way:active { background: #e8eef1; }
 @media (orientation: landscape) and (max-height: 560px) { .card.alarm { width: min(100%, 700px); display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; align-content: center; } .card.alarm > * { grid-column: 1; margin-block: 4px; } .card.alarm .ways { grid-column: 2; grid-row: 1 / span 6; align-content: center; } }
