@@ -2,6 +2,8 @@ import * as T from 'three';
 import '@fontsource-variable/exo-2/wght.css';
 import './style.css';
 import { audio } from './audio';
+import { backup, restore } from './backup';
+import type { JourneySave } from './journey';
 import { freshVale, makeBuild, type ValeSave } from './build';
 import * as E from './eng';
 import { JOBS, leakAt, swimmerAt, type JobDef, type Step } from './jobs';
@@ -18,14 +20,14 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const far = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // ------------------------------------------------------------------ save
-interface Save { money: number; stars: Record<string, number>; runs: Record<string, number>; hour: number; muted: boolean; sky: Sky | 'auto'; vale: ValeSave }
+interface Save { money: number; stars: Record<string, number>; runs: Record<string, number>; hour: number; muted: boolean; sky: Sky | 'auto'; vale: ValeSave; world?: JourneySave }
 const KEY = 'wildcat-county/save';
 const save: Save = { money: 0, stars: {}, runs: {}, hour: 9, muted: false, sky: 'auto', vale: freshVale() };
 // If the browser hands over the saved game late, a new game must never be written over it.
 let ours = false; const kept = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 { const raw = kept(); if (raw) { ours = true; try { Object.assign(save, JSON.parse(raw)); } catch { /* start fresh */ } } }
 save.vale = { ...freshVale(), ...save.vale };
-const store = () => { if (!ours && kept()) return; ours = true; try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* playing without saving */ } };
+const store = () => { if (!ours && kept()) return; ours = true; const text = JSON.stringify(save); backup(KEY, text); try { localStorage.setItem(KEY, text); } catch { /* playing without saving */ } };
 const done = () => JOBS.filter((j) => save.stars[j.id]).length;
 
 // ------------------------------------------------------------------ scene
@@ -220,7 +222,9 @@ $('win-ok').onclick = () => { $('win').hidden = true; if (done() < JOBS.length) 
 const sound = $('sound'); const paintSound = () => { sound.setAttribute('aria-pressed', String(!save.muted)); sound.classList.toggle('off', save.muted); }; audio.muted = save.muted; paintSound();
 sound.onclick = () => { save.muted = !save.muted; audio.start(); audio.mute(save.muted); paintSound(); store(); };
 const full = $('full'); full.hidden = !document.fullscreenEnabled; full.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { full.hidden = true; }); };
-$('play').onclick = () => { if (!ours && kept()) { location.reload(); return; } audio.start(); audio.tap(); playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (!done()) startJob(JOBS[0]); else if (build.started) build.open(); else toast(done() < JOBS.length ? 'Welcome back. There is a green valley north of camp, waiting to be developed. Tap Valley to begin, or Jobs for the next field job.' : 'Welcome back. Every field job is done. Tap Valley to build in the north.', 'Dana'); };
+// The browser sometimes hands over the saved game late or not at all. Then the second copy brings it back.
+const second = ours ? Promise.resolve(null) : restore(KEY);
+$('play').onclick = async () => { if (!ours) { const old = kept() ?? (await second); if (old) { try { localStorage.setItem(KEY, old); } catch { /* use it as it is */ } ours = true; try { Object.assign(save, JSON.parse(old)); } catch { /* start fresh */ } location.reload(); return; } } audio.start(); audio.tap(); playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (build.started) build.resume(); else if (!done()) startJob(JOBS[0]); else toast(done() < JOBS.length ? 'Welcome back. There is a green valley north of camp, waiting to be developed. Tap Valley to begin, or Jobs for the next field job.' : 'Welcome back. Every field job is done. Tap Valley to build in the north.', 'Dana'); };
 if (done()) $('play').textContent = 'Continue';
 
 // ------------------------------------------------------------------ collisions
@@ -463,7 +467,7 @@ function tick(now: number) {
   if (frame % 2 === 0) { hud(); if (playing) drawMap(); }
   // Keep it smooth on slower phones: lower the resolution first, then drop shadows. Must come before drawing, because resizing clears the screen.
   if (frame > 60 && !busy) { slow = raw > 0.034 ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 50) { slow = 0; if (ratio > 0.8) { ratio = Math.max(0.75, ratio - 0.3); resize(); } else if (renderer.shadowMap.enabled) { world.sun.castShadow = false; } } }
-  if (!busy || frame % 6 === 0) renderer.render(scene, camera);
+  if (!busy || frame % 6 === 0) renderer.render(build.abroad ?? scene, camera);
   frame++;
   if (now > saveAt) { saveAt = now + 5000; if (playing) store(); }
 }

@@ -5,11 +5,12 @@ import { dome } from './pictures';
 import { flow, joined, net, turn } from './pipes';
 import { STAR } from './portrait';
 export type GameId = 'landshots' | 'seashots' | 'logs' | 'model' | 'seamodel' | 'casing' | 'deepcasing' | 'pipes' | 'pipeline' | 'subsea' | 'refinery' | 'cooling';
-interface Api { say(t: string, good?: boolean): void; finish(stars: number, text: string): void; over(): boolean }
-const $ = (q: string) => document.querySelector<HTMLElement>(q)!, rate = (n: number, a: number, b: number) => (n <= a ? 3 : n <= b ? 2 : 1);
-const hook = (h: object) => { (window as never as { __mini: unknown }).__mini = h; };
+export interface Api { say(t: string, good?: boolean): void; finish(stars: number, text: string): void; over(): boolean }
+const $ = (q: string) => document.querySelector<HTMLElement>(q)!;
+export const rate = (n: number, a: number, b: number) => (n <= a ? 3 : n <= b ? 2 : 1);
+export const hook = (h: object) => { (window as never as { __mini: unknown }).__mini = h; };
 
-function stage(title: string, text: string, setup: (body: HTMLElement, api: Api) => void): Promise<number> {
+export function stage(title: string, text: string, setup: (body: HTMLElement, api: Api) => void): Promise<number> {
   return new Promise((resolve) => {
     const e = $('#game'); let over = false;
     e.innerHTML = `<header><button type="button" class="x" id="g-exit" aria-label="Leave">×</button><h2>${title}</h2></header><p class="how">${text}</p><div class="stage"></div><p class="gnote" role="status"></p>`; e.hidden = false;
@@ -21,8 +22,8 @@ function stage(title: string, text: string, setup: (body: HTMLElement, api: Api)
     });
   });
 }
-const frames = (api: Api, f: (dt: number) => void) => { let last = performance.now(); const run = (n: number) => { if (api.over()) return; f(Math.min(0.05, (n - last) / 1000)); last = n; requestAnimationFrame(run); }; requestAnimationFrame(run); };
-const hold = (b: HTMLElement, set: (on: boolean) => void) => { b.onpointerdown = (e) => { try { b.setPointerCapture(e.pointerId); } catch { /* synthetic */ } b.classList.add('held'); set(true); }; b.onpointerup = b.onpointercancel = () => { b.classList.remove('held'); set(false); }; b.onkeydown = (e) => { if (e.code === 'Space' && !e.repeat) set(true); }; b.onkeyup = (e) => { if (e.code === 'Space') set(false); }; };
+export const frames = (api: Api, f: (dt: number) => void) => { let last = performance.now(); const run = (n: number) => { if (api.over()) return; f(Math.min(0.05, (n - last) / 1000)); last = n; requestAnimationFrame(run); }; requestAnimationFrame(run); };
+export const hold = (b: HTMLElement, set: (on: boolean) => void) => { b.onpointerdown = (e) => { try { b.setPointerCapture(e.pointerId); } catch { /* synthetic */ } b.classList.add('held'); set(true); }; b.onpointerup = b.onpointercancel = () => { b.classList.remove('held'); set(false); }; b.onkeydown = (e) => { if (e.code === 'Space' && !e.repeat) set(true); }; b.onkeyup = (e) => { if (e.code === 'Space') set(false); }; };
 const LAYERS = ['#d9b36c', '#8d9b94', '#e8cf94', '#77858a', '#f0c169', '#5f6b75', '#b58d5a', '#4a5560'];
 /** Coloured cross section: a dome with a fault on its right side. */
 function section(fill: boolean, sea: boolean) {
@@ -92,10 +93,10 @@ function casing(deep: boolean) {
   });
 }
 
-function pipes(kind: 'pipes' | 'pipeline' | 'subsea') {
+export function pipes(kind: 'pipes' | 'pipeline' | 'subsea', seed?: number) {
   const [title, a, b, c] = { pipes: ['Connect the separator', 'Wells', 'Oil tanks', 'Gas line'], pipeline: ['Connect the pipeline', 'Gas plant', 'Power station', 'Town'], subsea: ['Connect the subsea pipeline', 'Platform', 'LNG plant', 'Control valve'] }[kind];
   return stage(title, `Tap a pipe to turn it. Lead the flow from ${a.toLowerCase()} to both ends on the right.`, (body, api) => {
-    const n = net({ pipes: 21, pipeline: 34, subsea: 57 }[kind]), spin = n.now.map(() => 0), start = [...n.now]; let taps = 0;
+    const n = net(seed ?? { pipes: 21, pipeline: 34, subsea: 57 }[kind]), spin = n.now.map(() => 0), start = [...n.now]; let taps = 0;
     body.innerHTML = `<div class="pnet"><b class="in" style="--r:${Math.floor(n.from / 5)}">${a}</b><div class="pgrid">${start.map((m, i) => `<button type="button" class="ptile" data-i="${i}" aria-label="Pipe ${i + 1}"><svg viewBox="0 0 100 100">${[1, 2, 4, 8].map((s) => (m & s ? `<path d="M50 50${{ 1: 'V-2', 2: 'H102', 4: 'V102', 8: 'H-2' }[s]}"/>` : '')).join('')}<circle cx="50" cy="50" r="13"/></svg></button>`).join('')}</div><b class="out top">${b}</b><b class="out low">${c}</b></div>`;
     const draw = () => { const f = flow(n); body.querySelectorAll<HTMLElement>('.ptile').forEach((e, i) => { e.classList.toggle('wet', f.has(i)); (e.firstElementChild as SVGElement).style.transform = `rotate(${spin[i] * 90}deg)`; }); }; draw();
     body.querySelector<HTMLElement>('.pgrid')!.onclick = (e) => { const t = (e.target as Element).closest<HTMLElement>('.ptile'); if (!t || api.over()) return; const i = +t.dataset.i!; n.now[i] = turn(n.now[i]); spin[i]++; taps++; play.tap(); draw(); if (joined(n)) api.finish(rate(taps, n.least + 8, n.least + 24), { pipes: 'Everything flows to the right place, and nothing is left open.', pipeline: 'The gas can travel all the way to the town.', subsea: 'The pipeline lies on the sea bed, from the platform to the shore.' }[kind]); };

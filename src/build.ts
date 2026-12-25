@@ -4,6 +4,7 @@ import { play, sound, wake } from './chime';
 import { GAMES } from './games';
 import { PICTURES } from './pictures';
 import { COIN, PIECE_DEFS, portrait, STAR } from './portrait';
+import { makeJourney, type JourneySave } from './journey';
 import { openPuzzle } from './puzzle';
 import { makeTown } from './town';
 import { buildVale, SOURCES, type Done, type Source } from './vale';
@@ -12,7 +13,7 @@ import { VALE } from './valeland';
 export interface ValeSave { stars: number; level: number; done: Done; stock: Record<Product, number>; order: Partial<Record<Product, { need: number; ask: number } | null>>; seen: number; intro: boolean; ready?: Record<string, number> }
 export const freshVale = (): ValeSave => ({ stars: 0, level: 1, done: {}, stock: { oil: 0, gas: 0, condensate: 0, fuel: 0, lng: 0 }, order: {}, seen: Date.now(), intro: false });
 export interface Host {
-  save: { money: number; muted: boolean; vale: ValeSave }; store(): void; world: Parameters<typeof buildVale>[0]; toast(text: string, who?: string): void; stop(): void;
+  save: { money: number; muted: boolean; vale: ValeSave; stars: Record<string, number>; world?: JourneySave }; store(): void; world: Parameters<typeof buildVale>[0]; toast(text: string, who?: string): void; stop(): void;
   /** Put the player on foot at a place in the world. Returns why not, or ''. */
   bring(x: number, z: number): string; where(): { x: number; z: number }; blocks(x: number, z: number, dir: number): boolean;
   /** Where a point of the world is on the screen. */
@@ -38,9 +39,14 @@ export function makeBuild(h: Host) {
     stars: () => g.stars, coins: () => h.save.money, level: () => g.level, task: next, cost, stock: (p) => g.stock[p], ready: (o) => (makes(o.p) ? ready[o.id] ?? 0 : 0), clients: wants, collect, calm, screen: h.screen,
     short: (t) => { const a = [g.stars < t.stars ? `${t.stars - g.stars} more ${t.stars - g.stars === 1 ? 'star' : 'stars'}` : '', h.save.money < cost(t) ? `${money(cost(t) - h.save.money)} more` : ''].filter(Boolean); return a.length ? `You need ${a.join(' and ')}` : ''; },
     deal: (p) => { const o = g.order[p]; return makes(p) && o ? { need: o.need, have: Math.min(o.need, Math.floor(g.stock[p])), pay: worth(p, o.need), ask: PRODUCTS[p].asks[o.ask] } : null; },
-    sell: (p) => { const o = g.order[p]!, pay = worth(p, o.need); g.stock[p] -= o.need; h.save.money += pay; newOrder(p); h.store(); return pay; },
-    act(what) { if (what === 'leave') enter(false); else if (what === 'steps') void steps(); else if (what === 'puzzle') void puzzle(); else { const t = next(); if (t) void doTask(t); } },
+    sell: (p) => { const o = g.order[p]!, pay = worth(p, o.need); g.stock[p] -= o.need; h.save.money += pay; newOrder(p); trip.gain(10); h.store(); return pay; },
+    badge: () => trip.badge(), rank: () => trip.rank(),
+    act(what) { if (what === 'world') void trip.world(); else if (what === 'games') void trip.room(); else if (what === 'leave') enter(false); else if (what === 'steps') void steps(); else if (what === 'puzzle') void puzzle(); else { const t = next(); if (t) void doTask(t); } },
   }, vale);
+  const trip = makeJourney({ save: h.save, store: h.store, calm, screen: h.screen, toast: (t) => { if (!inTown) h.toast(t); }, home: (on) => { if (on && !inTown) town.home(); enter(on); }, leave: () => enter(false),
+    async card(html) { const e = $('#modal'); e.innerHTML = html; e.hidden = false; const r = await press('#modal'); e.hidden = true; return r; },
+    async puzzle() { h.store(); const r = await openPuzzle(g.level, purse(), calm); if (r) { g.stars += r.stars; h.save.money += r.coins; g.level++; h.store(); } return r?.stars ?? 0; } });
+  const purse = () => ({ coins: () => h.save.money, pay: (n: number) => { h.save.money -= n; h.store(); }, extra: perk('moves') ? 3 : 0 });
   let inTown = false; const enter = (on: boolean) => { inTown = on; if (on) { h.stop(); vale.clients(wants()); } town.show(on); };
   const look = (x: number, z: number, d = 58) => { view = { x: VALE.x + x, z: VALE.z + z, d }; };
 
@@ -59,19 +65,19 @@ export function makeBuild(h: Host) {
       for (;;) { speech(q.who, q.ask, `${note}${q.picture ? `<div class="pic">${PICTURES[q.picture]()}</div>` : ''}<div class="opts">${q.options.map((o, i) => `<button class="opt" data-v="${i}" ${tried.includes(i) ? 'disabled' : ''}>${o.label}</button>`).join('')}</div>`); $('#talk .bubble').scrollTop = 0; const i = await press('#talk'), o = q.options[i]; if (o.ok) { play.build(); await say([{ who: q.who, text: o.why }]); break; } play.no(); tried = [...tried, i]; note = `<p class="why"><b>${o.label}?</b> ${o.why}</p>`; } }
     let pick = 0; if (t.hire) { speech(t.before[0].who, `Choose your ${t.hire.role}.`, `<div class="opts">${t.hire.people.map((q, i) => `<button class="opt" data-v="${i}"><b>${q.name}</b><br>${PERKS[q.perk]}</button>`).join('')}</div>`); pick = await press('#talk'); $('#talk').hidden = true; }
     if (t.styles) { vale.sync({ ...g.done, [t.id]: 0 }, t.id); play.build(); for (;;) { const e = $('#styles'); e.innerHTML = `<p>Choose a look</p><div class="opts">${t.styles.map((s, i) => `<button class="style" data-v="${i}" aria-pressed="${i === pick}"><i style="background:${s.color}"></i>${s.name}</button>`).join('')}</div><button class="go" data-v="9">Build it</button>`; e.hidden = false; const i = await press('#styles'); if (i === 9) break; pick = i; vale.sync({ ...g.done, [t.id]: i }); } $('#styles').hidden = true; }
-    h.save.money -= cost(t); g.stars += won - t.stars; g.done[t.id] = pick; for (const p of KINDS) if (PRODUCTS[p].from === t.id) { for (const o of SOURCES) if (o.p === p) ready[o.id] = o.cap; g.order[p] = { need: PRODUCTS[p].first, ask: 0 }; told[p] = true; } h.store(); vale.sync(g.done, t.styles ? undefined : t.id); play.build(); await wait(calm ? 100 : 1100); await say(t.after);
+    h.save.money -= cost(t); g.stars += won - t.stars; trip.gain(45); g.done[t.id] = pick; for (const p of KINDS) if (PRODUCTS[p].from === t.id) { for (const o of SOURCES) if (o.p === p) ready[o.id] = o.cap; g.order[p] = { need: PRODUCTS[p].first, ask: 0 }; told[p] = true; } h.store(); vale.sync(g.done, t.styles ? undefined : t.id); play.build(); await wait(calm ? 100 : 1100); await say(t.after);
     await card(`<h2>${t.title}</h2>${won ? `<p class="reward">You won ${won} ${STAR}</p>` : ''}<p class="tag">In real life</p><p>${t.lesson}</p>`, 'Good to know'); const n = next();
-    if (!n || n.chapter !== t.chapter) { play.win(); const c = CHAPTERS[t.chapter], q = n && CHAPTERS[n.chapter]; look(5, -4, 118); await card(`<p class="tag">Chapter ${t.chapter + 1} complete</p><h2>${c.name}</h2><p class="bigstars">${`<span class="on">${STAR}</span>`.repeat(3)}</p><p>${n ? 'A new client is waiting.' : 'You built it all, from the first licence to the last flower, on land and at sea. The clients still want oil and gas, and there are always more puzzles.'}</p>`, n ? 'Go on' : 'Enjoy the valley'); if (q) await say([{ who: q.who, text: q.text }]); else await wait(calm ? 50 : 1800); }
+    if (!n || n.chapter !== t.chapter) { play.win(); const c = CHAPTERS[t.chapter], q = n && CHAPTERS[n.chapter]; look(5, -4, 118); await card(`<p class="tag">Chapter ${t.chapter + 1} complete</p><h2>${c.name}</h2><p class="bigstars">${`<span class="on">${STAR}</span>`.repeat(3)}</p><p>${n ? 'A new client is waiting.' : 'You built it all, from the first licence to the last flower, on land and at sea. Now the world is waiting. Tap World and build your next country.'}</p>`, n ? 'Go on' : 'Enjoy the valley'); if (q) await say([{ who: q.who, text: q.text }]); else await wait(calm ? 50 : 1800); }
     story(false);
   }
   async function puzzle() {
-    if (talking || playing) return; playing = true; h.stop(); town.show(false); document.body.classList.add('story'); h.store(); const r = await openPuzzle(g.level, { coins: () => h.save.money, pay: (n) => { h.save.money -= n; h.store(); }, extra: perk('moves') ? 3 : 0 }, calm); playing = false; document.body.classList.remove('story');
-    if (r) { g.stars += r.stars; h.save.money += r.coins; g.level++; h.store(); } void open();
+    if (talking || playing) return; playing = true; h.stop(); town.show(false); document.body.classList.add('story'); h.store(); const r = await openPuzzle(g.level, purse(), calm); playing = false; document.body.classList.remove('story');
+    if (r) { g.stars += r.stars; h.save.money += r.coins; g.level++; trip.gain(12 * r.stars); h.store(); } void open();
   }
   const wish = (c: number) => { const q = CHAPTERS[c]; return `<div class="wish"><div class="face">${portrait(q.who)}</div><p><b>${PEOPLE[q.who].name}, ${PEOPLE[q.who].role}</b><br>${q.text}</p></div>`; };
   /** The valley from above. The first time, the story explains it. */
   async function open(): Promise<void> {
-    if (talking || playing || !$('#modal').hidden) return; wake(); h.stop(); if (!inTown) town.home();
+    if (talking || playing || !$('#modal').hidden) return; wake(); h.stop(); if (trip.on) return; if (!inTown) town.home();
     if (!g.intro) { story(true); look(-10, 2, 92); await wait(calm ? 50 : 500); await say(INTRO); g.intro = true; h.store(); story(false); return puzzle(); }
     enter(true);
   }
@@ -87,13 +93,15 @@ export function makeBuild(h: Host) {
     open: () => void open(), next, tasks: TASKS,
     /** The next step, if you can pay for it, as a place in the world. */
     goal() { const t = next(); return t && g.intro && can(t) ? { x: stand(t).x, z: stand(t).z - (t.stand ? 0 : 11), name: t.title } : null; },
+    /** Play goes on in the country where the player was last. */
+    resume() { wake(); h.stop(); if (!trip.resume()) void open(); }, trip,
     get started() { return g.intro; },
     start() { const t = next(); if (t) void doTask(t); },
     /** Field jobs earn stars for the valley too. */
-    reward(n: number) { g.stars += n; },
-    get on() { return talking || playing || inTown || !$('#modal').hidden; }, get puzzle() { return playing || gaming; }, get view() { return view ?? (inTown ? town.view : null); }, get town() { return town.on; }, draw: town.draw, get call() { const t = next(); return !g.intro || (!!t && can(t)) || KINDS.some(full) || SOURCES.some((o) => makes(o.p) && (ready[o.id] ?? 0) >= o.cap); },
+    reward(n: number) { g.stars += n; trip.gain(20 * n); },
+    get on() { return talking || playing || inTown || trip.on || trip.busy || !$('#modal').hidden; }, get puzzle() { return playing || gaming || trip.playing; }, get view() { return trip.on ? trip.view : view ?? (inTown ? town.view : null); }, get town() { return town.on || trip.on; }, get abroad() { return trip.on ? trip.scene : null; }, draw(dt: number) { if (trip.on) trip.draw(dt); else { if (!talking && $('#modal').hidden) trip.party(); town.draw(dt); } }, get call() { const t = next(); return !g.intro || (!!t && can(t)) || KINDS.some(full) || SOURCES.some((o) => makes(o.p) && (ready[o.id] ?? 0) >= o.cap); },
     tick(t: number, dt: number) {
-      sound.on = !h.save.muted; produce(dt); g.seen = Date.now(); const w = h.where(); if (view || Math.hypot(w.x - VALE.x, w.z - VALE.z) < 560) vale.tick(t, dt, calm, h.blocks);
+      sound.on = !h.save.muted; produce(dt); g.seen = Date.now(); if (trip.on) { trip.tick(t, dt); return; } const w = h.where(); if (view || Math.hypot(w.x - VALE.x, w.z - VALE.z) < 560) vale.tick(t, dt, calm, h.blocks);
       if ((acc += dt) > 0.5) { acc = 0; for (const p of KINDS) if (full(p) && !told[p]) { told[p] = true; if (!talking && !inTown) h.toast(`Your ${PRODUCTS[p].label} order is ready. Tap Valley to sell it.`, PEOPLE[PRODUCTS[p].who].name); } }
     },
   };
