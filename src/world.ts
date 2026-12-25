@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { rng } from './eng';
-import { buoy, gulls, helipad, pier, production, SEA, tanker, water, wellheadPlatform, type Deck, type Post, type Solid } from './offshore';
+import type { Weather } from './weather';
+import { buoy, flame, gulls, seaState, waveAt, helipad, pier, production, SEA, tanker, water, wellheadPlatform, type Deck, type Post, type Solid } from './offshore';
 import { at, battery, building, bush, Kit, pumpjack, rig, rock, tree, wellhead, workshop, type Moving } from './models';
 
 export const HALF = 400; // the playable square runs from -HALF to HALF, metres
@@ -23,7 +24,7 @@ export const PLACES = {
   well: { x: 120, z: 146, r: 16 }, rig: { x: 160, z: -120, r: 26 }, battery: { x: -70, z: -175, r: 42 }, village: { x: 285, z: 100, r: 60 }, harbour: { x: -218, z: 24, r: 26 },
 };
 export const PAD = { x: 80, z: -10 };
-export const DOCK = { x: -310.6, z: 20 };
+export const DOCK = { x: -311.2, z: 20 };
 export const DELTA = { x: -610, z: 10 }, ECHO = { x: -500, z: -250 }, SHIP = { x: -790, z: 170 };
 /** Flowline from pump PJ-2 to the tank battery. It is buried where it crosses the road. */
 export const LINE = { x: -128, from: 84, to: -165, gap: [10, 30] as const };
@@ -72,7 +73,7 @@ export function lowDeck(x: number, z: number, reach: number): P2 | null {
 export type Box = Solid;
 /** Where the boat stops at each platform. */
 export const BERTH: Record<'delta' | 'echo', P2> = { delta: DELTA, echo: ECHO };
-export interface World { scene: T.Scene; boxes: Box[]; circles: Post[]; moving: Moving[]; pumps: Record<string, ReturnType<typeof pumpjack>>; setTime(hour: number, focus: T.Vector3): number; sun: T.DirectionalLight }
+export interface World { scene: T.Scene; boxes: Box[]; circles: Post[]; moving: Moving[]; pumps: Record<string, ReturnType<typeof pumpjack>>; setTime(hour: number, focus: T.Vector3, wx: Weather, t: number): number; fire: T.Group; sun: T.DirectionalLight }
 
 function speckle() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -173,21 +174,29 @@ export function buildWorld(): World {
   for (let z = -36; z < 50; z += 14) boxes.push({ x: SHIP.x + ((z / 14) % 2) * 5, z: SHIP.z + z, hx: 4.5, hz: 4, h: 13, b: 6 });
   put(helipad(), PAD.x, PAD.z);
   const marks = ([[-330, 45, '#2f8f6b'], [-330, -5, '#d23c2e'], [-450, 45, '#2f8f6b'], [-450, -5, '#d23c2e'], [-560, -120, '#e6b422'], [-700, 90, '#e6b422']] as const).map(([x, z, c]) => { circles.push({ x, z, r: 1 }); return put(buoy(c), x, z); });
-  moving.push({ root: new T.Group(), tick(t) { marks.forEach((b, i) => { b.position.y = SEA + 0.2 * Math.sin(t + i * 2); b.rotation.z = 0.12 * Math.sin(t * 0.8 + i); }); } });
+  moving.push({ root: new T.Group(), tick(t) { marks.forEach((b, i) => { b.position.y = SEA + waveAt(b.position.x, b.position.z); b.rotation.z = 0.12 * Math.sin(t * 0.8 + i); }); } });
   for (const g of [gulls(-285, 9, 20, 16), gulls(DELTA.x + 10, 20, DELTA.z, 30)]) { scene.add(g.root); moving.push(g); }
+
+  // Tank fire, only shown during its job
+  const fire = new T.Group(); fire.position.set(PLACES.battery.x - 15, 0, PLACES.battery.z - 5); const burn = [[0, 0, 1.7], [1.8, 0.8, 1.2], [-1.6, 1, 1.3], [0.4, -1.8, 1.2]].map(([x, z, q]) => flame(fire, x, 7.4, z, q)); fire.visible = false; scene.add(fire);
+  moving.push({ root: fire, tick(t) { if (fire.visible) burn.forEach((q, i) => q(t + i * 3)); } });
 
   // Light and sky
   const sun = new T.DirectionalLight('#fff', 2.6), sky = new T.HemisphereLight('#bfe2ff', '#c79a68', 1.5);
   sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06;
   Object.assign(sun.shadow.camera, { left: -42, right: 42, top: 42, bottom: -42, near: 10, far: 260 });
   scene.add(sun, sun.target, sky);
-  const uni = { top: { value: new T.Color() }, low: { value: new T.Color() }, dir: { value: new T.Vector3() }, disc: { value: new T.Color() } };
+  const uni = { top: { value: new T.Color() }, low: { value: new T.Color() }, dir: { value: new T.Vector3() }, disc: { value: new T.Color() }, cover: { value: 0.2 }, day: { value: 1 }, drift: { value: new T.Vector2() } };
   const dome = new T.Mesh(new T.SphereGeometry(900, 24, 14), new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, fog: false, uniforms: uni,
     vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-    fragmentShader: `uniform vec3 top, low, dir, disc; varying vec3 d;
+    fragmentShader: `uniform vec3 top, low, dir, disc; uniform float cover, day; uniform vec2 drift; varying vec3 d;
+      float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + vec2(1,1)), f.x), f.y); }
       void main(){ vec3 n = normalize(d); float s = max(dot(n, dir), 0.); vec3 c = mix(low, top, pow(clamp(n.y * 1.6, 0., 1.), .7));
-      c += disc * (smoothstep(.9993, .9997, s) + .45 * pow(s, 90.) + .18 * pow(s, 9.)); gl_FragColor = vec4(c, 1.);
+      c += disc * (smoothstep(.9993, .9997, s) + .45 * pow(s, 90.) + .18 * pow(s, 9.));
+      if (n.y > .01) { vec2 p = n.xz / (n.y + .14) * 1.7 + drift; float f = .55 * n2(p) + .3 * n2(p * 2.1 + 7.) + .15 * n2(p * 4.3 + 3.); float a = smoothstep(1. - cover, 1.35 - cover, f + .18) * smoothstep(.01, .16, n.y);
+        c = mix(c, mix(vec3(.98), low, .35) * day * (1. - .5 * cover * cover * smoothstep(.35, .8, f)), a * .88); } gl_FragColor = vec4(c, 1.);
       #include <colorspace_fragment>
       }`,
   }));
@@ -200,19 +209,26 @@ export function buildWorld(): World {
   ] as const;
   const A = new T.Color(), B = new T.Color();
   /** Set light and sky for an hour of the day. Returns how dark it is, 0 to 1. */
-  const setTime = (hour: number, focus: T.Vector3) => {
+  const grey = new T.Color('#8b98a5'), dust = new T.Color('#cf9458');
+  const setTime = (hour: number, focus: T.Vector3, wx: Weather, t: number) => {
     const i = keys.findIndex((k) => k[0] > hour) - 1, a = keys[i], b = keys[i + 1], f = (hour - a[0]) / (b[0] - a[0]);
     const mix = (k: 1 | 2 | 3, out: T.Color) => out.copy(A.set(a[k])).lerp(B.set(b[k]), f);
-    mix(1, uni.top.value); mix(2, uni.low.value); mix(3, sun.color); fog.color.copy(uni.low.value);
-    sun.intensity = a[4] + (b[4] - a[4]) * f;
+    mix(1, uni.top.value); mix(2, uni.low.value); mix(3, sun.color);
+    const W = wx.now, light = a[4] + (b[4] - a[4]) * f, bright = Math.min(1, light / 2.4), thick = Math.min(1, Math.max(0, (420 - W.far) / 320));
+    A.copy(grey).multiplyScalar(bright * (1.08 - 0.68 * W.dim)); uni.top.value.lerp(A, W.dim * 0.95); uni.low.value.lerp(A.multiplyScalar(1.12), W.dim * 0.9);
+    A.copy(dust).multiplyScalar(Math.max(0.12, bright)); uni.low.value.lerp(A, W.sand * 0.95); uni.top.value.lerp(uni.low.value, thick * 0.85);
+    for (const k of ['top', 'low'] as const) uni[k].value.lerp(A.set('#dfe6ff'), wx.flash * 0.45);
+    fog.color.copy(uni.low.value); fog.near = 160 * (W.far / 760) ** 1.6; fog.far = W.far; seaState.fogR.value.set(fog.near, fog.far);
+    uni.cover.value = W.cover * (1 - thick * (1 - W.rain)); uni.day.value = Math.max(0.1, bright) * (1 - 0.48 * W.dim) + wx.flash * 0.5; uni.drift.value.x = t * 0.012; uni.drift.value.y = t * 0.006;
+    sun.intensity = light * (1 - 0.72 * W.dim) + wx.flash * 1.6;
     const day = hour > 5.6 && hour < 20, ang = day ? ((hour - 5.6) / 14.4) * Math.PI : Math.PI * 0.35;
     uni.dir.value.set(Math.cos(ang) * 0.9, Math.max(0.16, Math.sin(ang)), 0.42).normalize();
-    uni.disc.value.copy(sun.color).multiplyScalar(day ? 0.8 : 0.25);
+    uni.disc.value.copy(sun.color).multiplyScalar((day ? 0.8 : 0.25) * (1 - W.dim) * (1 - W.sand * 0.7));
     sun.position.copy(focus).addScaledVector(uni.dir.value, 130); sun.target.position.copy(focus);
-    sky.color.copy(uni.top.value).lerp(A.set('#ffffff'), 0.45); sky.intensity = 0.75 + sun.intensity * 0.35;
+    sky.color.copy(uni.top.value).lerp(A.set('#ffffff'), 0.45); sky.intensity = (0.75 + sun.intensity * 0.35) * (1 - 0.22 * W.dim);
     dome.position.copy(focus);
-    return Math.min(1, Math.max(0, (1.9 - sun.intensity) / 1.2));
+    return Math.min(1, Math.max(0, (1.9 - sun.intensity + wx.flash * 1.6) / 1.2, W.far < 200 ? 0.5 : 0));
   };
-  return { scene, boxes, circles, moving, pumps, setTime, sun };
+  return { scene, boxes, circles, moving, pumps, setTime, sun, fire };
 }
 export { at, SEA };

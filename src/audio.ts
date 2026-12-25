@@ -1,5 +1,5 @@
 /** Small synthesised sounds. Browsers only allow audio after the first tap. */
-let ctx: AudioContext | null = null, master: GainNode, engine: OscillatorNode, engineGain: GainNode;
+let ctx: AudioContext | null = null, master: GainNode, engine: OscillatorNode, engineGain: GainNode, windGain: GainNode, rainGain: GainNode;
 export const audio = {
   muted: false,
   start() {
@@ -12,7 +12,9 @@ export const audio = {
       engine.connect(low).connect(engineGain).connect(master); engine.start();
       const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
       let last = 0; for (let i = 0; i < d.length; i++) { last = 0.985 * last + 0.015 * (Math.random() * 2 - 1); d[i] = last * 3; }
-      const wind = ctx.createBufferSource(); wind.buffer = buf; wind.loop = true; const wg = ctx.createGain(); wg.gain.value = 0.16; wind.connect(wg).connect(master); wind.start();
+      const wind = ctx.createBufferSource(); wind.buffer = buf; wind.loop = true; windGain = ctx.createGain(); windGain.gain.value = 0.16; wind.connect(windGain).connect(master); wind.start();
+      const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+      const rain = ctx.createBufferSource(), hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1400; rain.buffer = nb; rain.loop = true; rainGain = ctx.createGain(); rainGain.gain.value = 0; rain.connect(hp).connect(rainGain).connect(master); rain.start();
     } catch { ctx = null; }
   },
   mute(on: boolean) { this.muted = on; if (ctx) master.gain.setTargetAtTime(on ? 0 : 0.5, ctx.currentTime, 0.05); },
@@ -20,6 +22,13 @@ export const audio = {
     if (!ctx) return;
     engine.frequency.setTargetAtTime(42 + (Math.abs(speed) % 9.5) * 5 + Math.abs(speed) * 2, ctx.currentTime, 0.08);
     engineGain.gain.setTargetAtTime(on ? 0.16 : 0, ctx.currentTime, 0.12);
+  },
+  weather(rain: number, wind: number) { if (!ctx) return; rainGain.gain.setTargetAtTime(rain * 0.13, ctx.currentTime, 0.6); windGain.gain.setTargetAtTime(0.1 + wind * 0.045, ctx.currentTime, 0.6); },
+  thunder() {
+    if (!ctx) return;
+    const len = 2.6, b = ctx.createBuffer(1, ctx.sampleRate * len, ctx.sampleRate), d = b.getChannelData(0); let l = 0;
+    for (let i = 0; i < d.length; i++) { const t = i / ctx.sampleRate; l = 0.97 * l + 0.03 * (Math.random() * 2 - 1); d[i] = l * 5 * Math.exp(-t * 1.5) * (0.6 + 0.4 * Math.sin(t * 17) * Math.sin(t * 5)); }
+    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; g.gain.value = 0.9; s.connect(g).connect(master); s.start();
   },
   tone(freq: number, len = 0.12, when = 0, type: OscillatorType = 'sine', vol = 0.25) {
     if (!ctx) return;

@@ -1,23 +1,24 @@
 # Wildcat County
 
-A small 3D open-world game about petroleum engineering, made for phones. Walk, drive, sail and fly around a desert oil field and an offshore field. Five jobs on land: read a pump card, log a well, find a gas leak, choose a choke and control a kick. Four at sea: water injection, a hydrate plug, a rescue and a helicopter delivery. All field data is invented.
+A small 3D open-world game about petroleum engineering, made for phones. Walk, drive, sail and fly around a desert oil field and an offshore field. Five jobs on land: read a pump card, log a well, find a gas leak, choose a choke and control a kick. Five at sea: water injection, a hydrate plug, a rescue, a helicopter delivery and leaving a platform before a storm. The sixth land job is a tank fire. Weather changes by itself (rain, storms, sandstorms, fog) and affects driving, sailing and flying. All field data is invented.
 
     npm install
     npm run dev      # play while editing
     npm test         # engineering calculations
     npm run build    # one self-contained file: dist/index.html
-    node tests/play.cjs 0 /tmp   # a bot plays job 0 to 8 in the built game (needs Playwright)
+    node tests/play.cjs 0 /tmp   # a bot plays job 0 to 10 in the built game (needs Playwright)
     node tests/touch.cjs         # two-thumb touch test
     node tests/sea.cjs           # stairs, swimming, boat and helicopter
 
 | File | What it holds |
 |---|---|
 | `src/eng.ts` | Engineering calculations and invented data, tested, no 3D code |
-| `src/jobs.ts` | The nine jobs: places, steps, questions, pay |
+| `src/jobs.ts` | The eleven jobs: places, steps, questions, pay |
 | `src/panels.ts` | Job screens: questions, logging winch, choke, plots |
 | `src/world.ts` | Map, land, roads, buildings, light and time of day |
 | `src/models.ts` | People, vehicles and oil field equipment, built from simple shapes |
 | `src/offshore.ts` | Platforms, stairs, tanker, pier, boat, helicopter, sea surface |
+| `src/weather.ts` | Weather kinds, what follows what, rain, sand, lightning |
 | `src/main.ts` | Controls, driving, camera, traffic, map, saving |
 
 ## Simplifications
@@ -32,5 +33,8 @@ A small 3D open-world game about petroleum engineering, made for phones. Walk, d
 - Water injection: replaces the produced oil and water at reservoir conditions, above the bubble point. No aquifer support, no losses, one injection rate for the whole field.
 - Hydrates: a rough curve fit for a 0.6 gravity gas (15 to 140 bar). Methanol dose from the Hammerschmidt equation, for the water only; methanol lost to the gas is ignored. No salt in the water.
 - Helicopter load: weight only. No balance, wind, heat or altitude limits. The flight time in the question is longer than the flight in the game, because the map is small.
-- Boat and helicopter: arcade handling. No wind, and the waves do not push you.
+- Boat and helicopter: arcade handling. Wind pushes them, but far less than in real life.
+- Weather: changes within minutes instead of hours. Waves follow the weather at once.
+- Storm job: the wind and wave limits are example values. Real limits differ by operator, helicopter and boat. Shutting in the producing wells is left out.
+- Tank fire: the main steps only. No foam rates, bund or pump capacity.
 - Distances are shortened: the platforms are only a few hundred metres from the coast.

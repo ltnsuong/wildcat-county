@@ -1,5 +1,6 @@
 import * as E from './eng';
 import { ask, cardPicture, hydratePicture, chokePanel, killWell, logWell, order } from './panels';
+import type { Sky } from './weather';
 import { BERTH, DELTA, DOCK, ECHO, LINE, PAD, PLACES, SEA, type P2 } from './world';
 
 export type Need = 'foot' | 'pickup' | 'logger' | 'boat' | 'heli' | 'any';
@@ -21,6 +22,8 @@ export interface JobDef {
   /** Step at which the clock starts. */
   clockFrom?: number;
   offshore?: boolean;
+  /** Weather for each step, when the job needs a certain sky. */
+  weather?(step: number): Sky;
   steps(seed: number): Step[];
 }
 const near = (p: P2, dx: number, dz: number): P2 => ({ x: p.x + dx, z: p.z + dz });
@@ -161,7 +164,7 @@ export const JOBS: JobDef[] = [
     },
   },
   {
-    id: 'rescue', offshore: true, name: 'Man overboard', place: 'Open sea', pay: 2000, limit: 80, clockFrom: 1, brief: 'Someone fell from a supply vessel. Take the crew boat and look for orange smoke. Slow down when you get close.',
+    id: 'rescue', offshore: true, name: 'Man overboard', place: 'Open sea', weather: () => 'rain', pay: 2000, limit: 80, clockFrom: 1, brief: 'Someone fell from a supply vessel. Take the crew boat and look for orange smoke. Slow down when you get close.',
     lesson: 'Cold water kills quickly. Come in slowly, and keep the person flat and warm.',
     steps: (seed) => [
       inBoat, { text: 'Reach the person in the water', at: swimmerAt(seed), r: 8, need: 'boat', y: SEA, action: 'Pull aboard', run: () => ask('They are aboard, very cold and confused. What first?', 'The platform medic is a few minutes away.', [
@@ -170,7 +173,7 @@ export const JOBS: JobDef[] = [
     ],
   },
   {
-    id: 'fly', offshore: true, name: 'Special delivery', place: 'Camp to platform Delta', pay: 2400, brief: 'Platform Delta needs a spare valve. Load the helicopter by the camp and fly it out.',
+    id: 'fly', offshore: true, name: 'Special delivery', place: 'Camp to platform Delta', weather: () => 'cloudy', pay: 2400, brief: 'Platform Delta needs a spare valve. Load the helicopter by the camp and fly it out.',
     lesson: 'Fuel comes first, cargo second. The reserve is not there to be used.',
     steps: (seed) => {
       const f = E.makeFlight(seed), right = E.cargoKg(f), noRes = E.cargoKg(f, 0), oneWay = right + f.burn * f.minutes;
@@ -183,5 +186,46 @@ export const JOBS: JobDef[] = [
         { text: 'Land on the green helideck of platform Delta', at: { x: DELTA.x - 10, z: DELTA.z - 9 }, r: 6, need: 'heli', y: 21, action: 'Hand over cargo' },
       ];
     },
+  },
+  {
+    id: 'storm', offshore: true, name: 'Last boat out', place: 'Platform Delta', pay: 2800, limit: 100, clockFrom: 3, weather: (at) => (at < 2 ? 'rain' : 'storm'),
+    brief: 'A big storm is heading for platform Delta. Take the boat out, make the platform safe and bring the crew home before the sea gets too high.',
+    lesson: 'Gusts and forecasts decide, not the average you read right now. And the well comes before the weather.',
+    steps: (seed) => {
+      const r = E.rng(seed), mean = 14 + Math.round(r() * 3), limit = 20, gust = 23 + Math.round(r() * 4), door = { x: DELTA.x - 2.6, z: DELTA.z - 8 };
+      return [
+        inBoat, { text: 'Sail to platform Delta', at: BERTH.delta, r: 13, need: 'boat', y: SEA },
+        { text: 'Climb to the blue control room door', at: door, r: 2.6, need: 'foot', y: 11, action: 'Go in', run: async () => {
+          let m = await ask('How do we get the crew off?', 'The storm will be here in two hours and last for two days.', [
+            { label: 'Helicopter, the wind is under the limit', why: `The average is, but the gusts reach ${gust} m/s. The limit counts gusts, so it cannot land safely.` },
+            { label: 'Boat, right now', ok: true, why: 'Right. The waves are still under the boat limit, and they will not be for long.' },
+            { label: 'Wait until the wind drops', why: 'It gets worse, not better. In two hours neither the boat nor the helicopter can reach us.' }], undefined,
+            [['Average wind', `${mean} m/s`], ['Gusts', `${gust} m/s`], ['Helicopter limit', `${limit} m/s with gusts`], ['Waves now', '1.4 m'], ['Boat limit', '2.0 m'], ['Waves in 2 hours', '4.5 m']]);
+          m += await order('Make the well safe', 'We were drilling when the warning came. Tap the steps in the right order.', [
+            { label: 'Stop drilling and circulate the hole clean', why: 'No loose rock left to settle around the pipe.' }, { label: 'Pull the drill pipe up inside the casing', why: 'The pipe cannot get stuck in open hole while we are away.' },
+            { label: 'Hang the pipe off and close the well', why: 'The weight is held, and the well is sealed without anyone on board.' }, { label: 'Count everyone and go to the boat', why: 'Nobody is left behind.' }], seed);
+          return m;
+        } },
+        { text: 'Bring the crew back to the harbour pier', at: { x: DOCK.x - 6, z: DOCK.z }, r: 14, need: 'boat', y: SEA },
+      ];
+    },
+  },
+  {
+    id: 'fire', name: 'Lightning strike', place: 'Tank battery', pay: 2200, limit: 90, weather: () => 'storm', brief: 'Lightning hit an oil tank and it is burning! Get to the tank battery now.',
+    lesson: 'Water sinks under burning oil and boils. Cool the neighbours with water, and fight the fire with foam.',
+    steps: (seed) => [
+      { text: 'Get to the tank battery, fast', at: near(PLACES.battery, 8, 15), r: 15, need: 'any' },
+      { text: 'Go to the crew at the test separator', at: near(PLACES.battery, 13, 7.6), r: 3.2, need: 'foot', action: 'Take charge', run: async () => {
+        let m = await order('Get the fire under control', 'Tap the steps in the right order.', [
+          { label: 'Sound the alarm and move people upwind', why: 'People first. Upwind they are out of the smoke and heat.' }, { label: 'Close the valves in and out of the burning tank', why: 'No new oil feeds the fire.' },
+          { label: 'Spray water on the tank next to it', why: 'A cool wall keeps the fire from spreading.' }, { label: 'Cover the burning oil with foam', why: 'Foam floats on the oil and shuts out the air.' }], seed);
+        m += await ask('Someone aims a water hose into the burning tank. What do you say?', 'The tank has burned for a while, and the oil on top is far hotter than boiling water.', [
+          { label: 'Good, keep going', why: 'Water is heavier than oil. It sinks into the hot layer, boils at once and throws burning oil out of the tank.' },
+          { label: 'Stop! The tank could boil over', ok: true, why: 'Right. Water turns to steam under the hot oil, swells about 1,700 times and throws the oil out. This is a boilover.' },
+          { label: 'Use more hoses', why: 'More water makes it more dangerous. It sinks and flashes to steam below the hot oil.' }]);
+        return m;
+      } },
+      { text: 'Open the foam valve by the burning tank', at: near(PLACES.battery, -15, 2.6), r: 3, need: 'foot', action: 'Start foam' },
+    ],
   },
 ];

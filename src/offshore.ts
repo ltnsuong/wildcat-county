@@ -35,7 +35,7 @@ export function platform(cx: number, cz: number, hx: number, hz: number, top: nu
   return { root, k, decks, solids, posts, add, top, landing: { x: cx + hx + 3.2, z: cz + z1 + 3.5 }, berth: { x: cx + hx + 9, z: cz + z1 + 3.5 } };
 }
 
-const flame = (root: T.Group, x: number, y: number, z: number, s: number) => {
+export const flame = (root: T.Group, x: number, y: number, z: number, s: number) => {
   const parts = ([['#ff8a1f', 1, 3.6], ['#ffd76a', 0.55, 2.3]] as const).map(([c, r, h]) => { const m = new T.Mesh(new T.ConeGeometry(r * s, h * s, 9).translate(0, (h * s) / 2, 0), new T.MeshBasicMaterial({ color: c })); m.position.set(x, y, z); root.add(m); return m; });
   return (t: number) => parts.forEach((f, i) => { f.scale.set(1 + 0.15 * Math.sin(t * 13 + i), 1 + 0.22 * Math.sin(t * 9 + i * 2), 1); f.rotation.z = 0.16 * Math.sin(t * 2.1) + 0.25; });
 };
@@ -133,32 +133,50 @@ export function gulls(x: number, y: number, z: number, r: number): Moving {
   return { root, tick(t) { for (const q of birds) { const a = t * 0.35 + q.o; q.b.position.set(x + Math.cos(a) * (r + q.h), y + q.h + Math.sin(t * 0.5 + q.o), z + Math.sin(a) * (r + q.h)); q.b.rotation.set(0, -a, 0); q.w[0].rotation.z = Math.sin(t * 7 + q.o) * 0.5; q.w[1].rotation.z = -q.w[0].rotation.z; } } };
 }
 
-/** Sea surface. `sky` holds the colours the sky uses, so the water follows the time of day. */
+/** Shared by the water shader and everything that floats. */
+export const seaState = { time: { value: 0 }, amp: { value: 0.16 }, fogR: { value: new T.Vector2(160, 760) } };
+const WAVES = [[0.075, 0.03, 0.9, 0.5], [-0.04, 0.11, 1.2, 0.32], [0.17, 0.1, 1.7, 0.18]] as const; // kx, kz, speed, share
+/** Height of the water above SEA. Same formula as the shader. Waves die out towards the beach. */
+export function waveAt(x: number, z: number): number {
+  const off = -262 + 14 * Math.sin(z * 0.02 + 1) - x, t = Math.min(1, Math.max(0, (off - 5) / 105));
+  return seaState.amp.value * t * t * (3 - 2 * t) * WAVES.reduce((a, [kx, kz, w, s]) => a + s * Math.sin(x * kx + z * kz + seaState.time.value * w), 0);
+}
+/** Sea surface. `sky` holds the colours the sky uses, so the water follows the time of day. The grid is fine near the camera and coarse far away. */
 export function water(sky: { top: T.IUniform; low: T.IUniform; dir: T.IUniform; disc: T.IUniform }): Moving {
-  const time = { value: 0 }, root = new T.Group();
-  const m = new T.Mesh(new T.PlaneGeometry(1800, 2600).rotateX(-Math.PI / 2), new T.ShaderMaterial({
-    transparent: true, fog: false, uniforms: { ...sky, time },
-    vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position,1.); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
-    fragmentShader: `precision highp float; uniform vec3 top, low, dir, disc; uniform float time; varying vec3 w;
+  const root = new T.Group(), g = new T.PlaneGeometry(2, 2, 110, 110).rotateX(-Math.PI / 2), p = g.attributes.position, warp = (u: number) => 60 * u + Math.sign(u) * 1340 * Math.abs(u) ** 3;
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, warp(p.getX(i)), 0, warp(p.getZ(i)));
+  const glsl = WAVES.map(([x, z, w, s]) => `vec4(${x.toFixed(3)},${z.toFixed(3)},${w.toFixed(3)},${s.toFixed(3)})`), centre = { value: new T.Vector2() };
+  const swell = `uniform float time, amp; vec3 swell(vec2 p){ float off = -262. + 14. * sin(p.y * .02 + 1.) - p.x; float f = amp * smoothstep(5., 110., off); vec3 s = vec3(0.);
+    ${glsl.map((v) => `{ vec4 k = ${v}; float a = dot(p, k.xy) + time * k.z; s += f * k.w * vec3(k.xy * cos(a), sin(a)); }`).join(' ')} return s; }`;
+  const m = new T.Mesh(g, new T.ShaderMaterial({
+    transparent: true, fog: false, uniforms: { ...sky, ...seaState, centre },
+    vertexShader: `${swell} uniform vec2 centre; varying vec3 w; varying float crest;
+      void main(){ vec2 p = position.xz + centre; p.x = min(p.x, -215.); float h = swell(p).z * smoothstep(420., 160., distance(p, cameraPosition.xz)); crest = h / max(amp, .01); w = vec3(p.x, ${SEA.toFixed(2)} + h, p.y); gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }`,
+    fragmentShader: `precision highp float; uniform vec3 top, low, dir, disc; uniform vec2 fogR; varying vec3 w; varying float crest; ${swell}
+      float hs(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float ns(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hs(i), hs(i + vec2(1,0)), f.x), mix(hs(i + vec2(0,1)), hs(i + vec2(1,1)), f.x), f.y); }
       vec2 g(vec2 p, vec2 k, float s){ return k * cos(dot(p, k) + time * s); }
       void main(){
-        vec3 v = cameraPosition - w; float d = length(v); v /= d;
-        vec2 p = w.xz, n = .05 * (g(p, vec2(.21,.13), .9) + g(p, vec2(-.17,.29), 1.1)) + .06 * (g(p, vec2(.71,-.43), 1.7) + g(p, vec2(.37,.93), 1.9)) * smoothstep(420., 40., d) + .035 * (g(p, vec2(2.1,1.3), 2.6) + g(p, vec2(-1.7,2.4), 3.1)) * smoothstep(90., 10., d);
+        vec3 v = cameraPosition - w; float d = length(v); v /= d; float rough = 1. + amp * .9;
+        vec2 p = w.xz, n = .04 * (g(p, vec2(.21,.13), .9) + g(p, vec2(-.17,.29), 1.1)) + .06 * (g(p, vec2(.71,-.43), 1.7) + g(p, vec2(.37,.93), 1.9)) * smoothstep(420., 40., d) + .035 * (g(p, vec2(2.1,1.3), 2.6) + g(p, vec2(-1.7,2.4), 3.1)) * smoothstep(90., 10., d);
+        n = n * rough + swell(p).xy;
         vec3 N = normalize(vec3(-n.x, 1., -n.y));
-        float day = clamp(dot(top, vec3(.5)), .12, 1.);
+        float day = clamp(dot(top, vec3(.5)), .1, 1.);
         // Same shoreline as shore() in world.ts
-        float off = -262. + 14. * sin(w.z * .02 + 1.) - w.x, deep = smoothstep(0., 90., off);
-        vec3 c = mix(vec3(.16,.72,.70), vec3(.015,.20,.33), deep) * day;
+        float off = -262. + 14. * sin(w.z * .02 + 1.) - w.x, deep = smoothstep(0., 90., off), rain = smoothstep(.4, 1., amp);
+        vec3 c = mix(vec3(.16,.72,.70), mix(vec3(.015,.20,.33), vec3(.07,.17,.20), rain), deep) * day;
         float f = .06 + .74 * pow(1. - max(dot(N, v), 0.), 4.);
         vec3 r = reflect(-v, N); c = mix(c, mix(low, top, clamp(r.y * 1.4, 0., 1.)), f);
         c += disc * 1.6 * pow(max(dot(r, dir), 0.), 220.);
         float foam = smoothstep(.55, .9, sin(off * .42 - time * .8 + 2. * sin(w.z * .11)) * smoothstep(24., 4., off));
-        c = mix(c, vec3(.95) * min(1., day * 1.5), foam * .6);
-        c = mix(c, low, smoothstep(160., 760., d));
+        float cap = rain * smoothstep(.42, .75, crest) * smoothstep(.45, .8, ns(p * vec2(.22, .5) + time * .15)) * (.35 + .65 * ns(p * 2.3 - time * .4)) * smoothstep(300., 80., d);
+        c = mix(c, vec3(.95) * min(1., day * 1.5), max(foam * .6, cap * .8));
+        c = mix(c, low, smoothstep(fogR.x, fogR.y, d));
         gl_FragColor = vec4(c, mix(.72, 1., smoothstep(0., 30., off)));
         #include <colorspace_fragment>
       }`,
   }));
-  m.position.set(-1115, SEA, 0); m.renderOrder = 1; root.add(m);
-  return { root, tick(t) { time.value = t; } };
+  m.frustumCulled = false; m.renderOrder = 1; root.add(m);
+  m.onBeforeRender = (_r, _s, cam) => { centre.value.set(Math.min(cam.position.x, -215), cam.position.z); };
+  return { root, tick(t) { seaState.time.value = t; } };
 }

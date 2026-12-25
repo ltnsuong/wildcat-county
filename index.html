@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Wildcat County</title>
-<meta name="claude:search" content="A 3D open-world game about working as a petroleum engineer. The player walks and drives around a desert oil field and an offshore field with platforms, by pickup, boat and helicopter, and does jobs such as fixing a pump, logging a well, finding a gas leak and controlling a kick. Third-person view, low-poly look, touch controls for phones and keyboard for computers. An open-world driving and job simulator.">
+<meta name="claude:search" content="A 3D open-world game about working as a petroleum engineer. The player walks and drives around a desert oil field and an offshore field with platforms, by pickup, boat and helicopter in changing weather with storms, and does jobs such as fixing a pump, logging a well, finding a gas leak and controlling a kick. Third-person view, low-poly look, touch controls for phones and keyboard for computers. An open-world driving and job simulator.">
 </head>
 <body>
 <canvas id="view"></canvas>
@@ -39,6 +39,7 @@
   <p class="keys"><span class="for-touch">Left thumb moves. Right thumb looks around. In the helicopter, Up and Down change height. Best with the phone on its side.</span><span class="for-mouse">W A S D to move or drive, drag to look, F to get in or out, E to act, Space to jump, J for jobs. In the helicopter, Space goes up and Shift goes down.</span></p>
 </div>
 <div id="menu" class="shade" hidden><section class="panel" role="dialog" aria-modal="true" aria-label="Jobs"><h2>Jobs</h2><ul id="job-list"></ul>
+  <label class="sky">Weather <select id="sky"><option value="auto">Changes by itself</option></select></label>
   <div class="row"><button id="menu-close" type="button" class="btn main">Close</button><button id="home" type="button" class="btn">Back to camp</button><button id="quit-job" type="button" class="btn" hidden>Drop this job</button></div></section></div>
 <div id="win" class="shade" hidden><section class="panel win" role="dialog" aria-modal="true" aria-label="Job done"><h2>Job done</h2><p id="win-name"></p><div id="win-stars"></div><p id="win-pay"></p><p id="win-lesson"></p><p id="win-more"></p><button id="win-ok" type="button" class="btn main">Continue</button></section></div>
 <p id="loading">Building the oil field…</p>
