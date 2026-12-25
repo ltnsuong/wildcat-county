@@ -155,8 +155,8 @@ export function pumpjack(colour: string): Moving {
   return jack;
 }
 
-export function rig(): Moving {
-  const root = new T.Group(), red = '#d23c2e', white = '#f1f1ec', steel = '#3a3f49', F = 7;
+export function rig(red = '#d23c2e'): Moving {
+  const root = new T.Group(), white = '#f1f1ec', steel = '#3a3f49', F = 7;
   const k = new Kit().box(24, 0.3, 20, '#a9a69d', 0, 0.15, 0);
   for (const x of [-4.5, 4.5]) for (const z of [-4.5, 0, 4.5]) k.beam([x, 0.3, z], [x, F, z], 0.45, steel);
   for (const x of [-4.5, 4.5]) k.beam([x, 0.3, -4.5], [x, F, 0], 0.25, steel).beam([x, F, 0], [x, 0.3, 4.5], 0.25, steel);

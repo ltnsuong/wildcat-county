@@ -2,6 +2,7 @@ import * as T from 'three';
 import { rng } from './eng';
 import type { Weather } from './weather';
 import { buoy, flame, gulls, seaState, waveAt, helipad, pier, production, SEA, tanker, water, wellheadPlatform, type Deck, type Post, type Solid } from './offshore';
+import { BRIDGE, bridgeY, edge, riverBed, VALE, VROAD } from './valeland';
 import { at, battery, building, bush, Kit, pumpjack, rig, rock, tree, wellhead, workshop, type Moving } from './models';
 
 export const HALF = 400; // the playable square runs from -HALF to HALF, metres
@@ -18,6 +19,8 @@ export const ROADS: { a: P2; b: P2; w: number; paved: boolean }[] = [
   { a: { x: 200, z: -100 }, b: { x: 160, z: -100 }, w: 8, paved: false }, { a: { x: -62, z: -210 }, b: { x: -62, z: -158 }, w: 7, paved: false },
   { a: { x: -180, z: 20 }, b: { x: -231, z: 20 }, w: 8, paved: false },
   { a: { x: 200, z: 100 }, b: { x: 330, z: 100 }, w: 7, paved: false },
+  // To the green valley and along it, with a gap for the bridge
+  { a: { x: 0, z: -210 }, b: { x: 0, z: VALE.z + VROAD }, w: 6, paved: false }, { a: { x: VALE.x - 95, z: VALE.z + VROAD }, b: { x: VALE.x + BRIDGE[0] - 2.5, z: VALE.z + VROAD }, w: 5, paved: false }, { a: { x: VALE.x + BRIDGE[1] + 2.5, z: VALE.z + VROAD }, b: { x: VALE.x + 90, z: VALE.z + VROAD }, w: 5, paved: false },
 ];
 export const PLACES = {
   camp: { x: 34, z: -8, r: 45 }, pj1: { x: -146, z: -60, r: 14 }, pj2: { x: -146, z: 90, r: 14 }, pj3: { x: -60, z: 156, r: 14 }, pj4: { x: 90, z: 66, r: 14 },
@@ -33,12 +36,13 @@ const segDist = (x: number, z: number, a: P2, b: P2) => {
   const dx = b.x - a.x, dz = b.z - a.z, t = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)));
   return Math.hypot(x - a.x - t * dx, z - a.z - t * dz);
 };
-export const onRoad = (x: number, z: number) => ROADS.some((r) => segDist(x, z, r.a, r.b) < r.w / 2 + 0.5);
+export const onRoad = (x: number, z: number) => ROADS.some((r) => segDist(x, z, r.a, r.b) < r.w / 2 + 0.5) || bridgeY(x - VALE.x, z - VALE.z) !== null;
 /** Distance to the nearest road, site or pipeline. The land is flat there. */
 function clearance(x: number, z: number) {
   let d = Infinity;
   for (const r of ROADS) d = Math.min(d, segDist(x, z, r.a, r.b) - r.w / 2);
   for (const p of Object.values(PLACES)) d = Math.min(d, Math.hypot(x - p.x, z - p.z) - p.r);
+  d = Math.min(d, edge(x - VALE.x, z - VALE.z));
   return Math.min(d, segDist(x, z, { x: LINE.x, z: LINE.from }, { x: LINE.x, z: LINE.to }) - 3);
 }
 const smooth = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -54,13 +58,17 @@ function landHeight(x: number, z: number): number {
   const d = clearance(x, z), k = Math.min(1, Math.max(0, (d - 12) / 45)), s = k * k * (3 - 2 * k);
   const dunes = 3.2 + 3 * Math.sin(x * 0.021 + 1.3 * Math.sin(z * 0.013)) + 2.4 * Math.sin(z * 0.027 + 2 + Math.sin(x * 0.017)) + 0.6 * Math.sin(x * 0.09) * Math.sin(z * 0.08);
   const rim = Math.max(0, Math.min(170, Math.max(x, Math.abs(z)) - HALF + 25));
-  return s * dunes + rim * (0.55 + 0.25 * Math.sin(x * 0.03) * Math.cos(z * 0.027)) * Math.min(1, k + 0.3);
+  return s * dunes - riverBed(x - VALE.x, z - VALE.z) + rim * (0.55 + 0.25 * Math.sin(x * 0.03) * Math.cos(z * 0.027)) * Math.min(1, k + 0.3);
 }
+
+/** What wheels stand on: the bridge if there is one here, else the ground. */
+export const wheelY = (x: number, z: number) => bridgeY(x - VALE.x, z - VALE.z) ?? height(x, z);
 
 const decks: Deck[] = [];
 /** The floor under someone standing at height y: the highest deck they could step onto, else the ground or the water. */
 export function floorAt(x: number, z: number, y: number): number {
   let f = Math.max(height(x, z) + (x > WEST && onRoad(x, z) ? 0.09 : 0.02), SEA - 1.35);
+  const br = bridgeY(x - VALE.x, z - VALE.z); if (br !== null && br <= y + 0.7 && br > f) f = br;
   for (const d of decks) if (Math.abs(x - d.x) <= d.hx && Math.abs(z - d.z) <= d.hz) { const h = d.y2 === undefined ? d.y : d.y + (d.y2 - d.y) * ((d.z + d.hz - z) / (2 * d.hz)); if (h <= y + 0.6 && h > f) f = h; }
   return f;
 }
@@ -90,12 +98,14 @@ export function buildWorld(): World {
   const wall = (x: number, z: number, w: number, d: number, h = 4) => boxes.push({ x, z, hx: w / 2, hz: d / 2, h });
 
   // Ground
-  const size = 1400, n = 250, g = new T.PlaneGeometry(size, size, n, n).rotateX(-Math.PI / 2), pos = g.attributes.position, col = new Float32Array(pos.count * 3), c = new T.Color(), sand = new T.Color('#dba868'), red = new T.Color('#c07d4b'), green = new T.Color('#a8a058');
+  const size = 1400, n = 250, g = new T.PlaneGeometry(size, size, n, n).rotateX(-Math.PI / 2), pos = g.attributes.position, col = new Float32Array(pos.count * 3), c = new T.Color(), sand = new T.Color('#dba868'), red = new T.Color('#c07d4b'), green = new T.Color('#a8a058'), grass = new T.Color(), lush = new T.Color('#9cc65c');
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), y = height(x, z);
     pos.setY(i, y);
     const v = 0.5 + 0.5 * Math.sin(x * 0.03 + Math.sin(z * 0.041) * 2);
-    c.copy(sand).lerp(red, Math.min(1, v * 0.35 + Math.max(0, y - 5) * 0.04)).lerp(green, Math.max(0, Math.sin(x * 0.019 + 4) * Math.sin(z * 0.023)) * 0.5).toArray(col, i * 3);
+    c.copy(sand).lerp(red, Math.min(1, v * 0.35 + Math.max(0, y - 5) * 0.04)).lerp(green, Math.max(0, Math.sin(x * 0.019 + 4) * Math.sin(z * 0.023)) * 0.5);
+    const e = edge(x - VALE.x, z - VALE.z); if (e < 26) { const k = Math.min(1, (26 - e) / 30) * (y < -0.2 ? 0.35 : 1), q = 0.5 + 0.5 * Math.sin(x * 0.09 + 2 * Math.sin(z * 0.07)); c.lerp(grass.set('#86b850').lerp(lush, q), k); }
+    c.toArray(col, i * 3);
   }
   g.setAttribute('color', new T.BufferAttribute(col, 3)); g.computeVertexNormals();
   const ground = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, map: speckle() }));

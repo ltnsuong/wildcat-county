@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Wildcat County</title>
-<meta name="claude:search" content="A 3D open-world game about working as a petroleum engineer. The player walks and drives around a desert oil field and an offshore field with platforms, by pickup, boat and helicopter in changing weather with storms, and does jobs such as fixing a pump, logging a well, finding a gas leak and controlling a kick. Third-person view, low-poly look, touch controls for phones and keyboard for computers. An open-world driving and job simulator.">
+<meta name="claude:search" content="A 3D open-world game about working as a petroleum engineer. The player walks and drives around a desert oil field and an offshore field with platforms, by pickup, boat and helicopter in changing weather with storms, and does jobs such as fixing a pump, logging a well, finding a gas leak and controlling a kick. Third-person view, low-poly look, touch controls for phones and keyboard for computers. It also has match-3 puzzles that earn stars to develop a valley, from exploration licence to oil and gas sales to a refinery and a town. An open-world driving, job and building game.">
 </head>
 <body>
 <canvas id="view"></canvas>
@@ -18,6 +18,7 @@
   <div id="wallet"><b id="money"></b><span id="time"></span></div>
   <div id="tools">
     <button id="jobs" type="button" class="btn">Jobs</button>
+    <button id="valley" type="button" class="btn">Valley</button>
     <button id="sound" type="button" class="icon" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="wave" d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12"/></svg></button>
     <button id="full" type="button" class="icon" aria-label="Full screen"><svg viewBox="0 0 24 24"><path class="wave" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
   </div>
@@ -34,7 +35,7 @@
 
 <div id="title">
   <h1>Wildcat County</h1>
-  <p>You are the new petroleum engineer. Drive the field, sail to the platforms, fly the helicopter, and keep the wells under control.</p>
+  <p>You are the new petroleum engineer. Drive the field, sail to the platforms, fly the helicopter, and turn a green valley into a producing field and a town.</p>
   <button id="play" type="button" class="btn main big">Play</button>
   <p class="keys"><span class="for-touch">Left thumb moves. Right thumb looks around. In the helicopter, Up and Down change height. Best with the phone on its side.</span><span class="for-mouse">W A S D to move or drive, drag to look, F to get in or out, E to act, Space to jump, J for jobs. In the helicopter, Space goes up and Shift goes down.</span></p>
 </div>
@@ -42,6 +43,15 @@
   <label class="sky">Weather <select id="sky"><option value="auto">Changes by itself</option></select></label>
   <div class="row"><button id="menu-close" type="button" class="btn main">Close</button><button id="home" type="button" class="btn">Back to camp</button><button id="quit-job" type="button" class="btn" hidden>Drop this job</button></div></section></div>
 <div id="win" class="shade" hidden><section class="panel win" role="dialog" aria-modal="true" aria-label="Job done"><h2>Job done</h2><p id="win-name"></p><div id="win-stars"></div><p id="win-pay"></p><p id="win-lesson"></p><p id="win-more"></p><button id="win-ok" type="button" class="btn main">Continue</button></section></div>
+<div id="vale">
+  <div id="talk" hidden></div><div id="styles" hidden></div><div id="modal" class="veil" hidden></div>
+  <section id="puzzle" hidden aria-label="Puzzle">
+    <header><button id="p-exit" type="button" class="x" aria-label="Leave level">×</button><b id="level-no"></b><div id="goals"></div><div class="movebox"><b id="moves"></b><small>moves</small></div></header>
+    <div class="boardwrap"><div id="board"></div></div>
+    <footer><p id="tip" role="status"></p><button id="blast" type="button" aria-pressed="false">Dynamite <span></span></button><span class="chip"><i data-ico="coin"></i><b id="p-coins"></b></span></footer>
+    <div id="sheet" class="veil" hidden></div>
+  </section>
+</div>
 <p id="loading">Building the oil field…</p>
 <script type="module" src="/src/main.ts"></script>
 </body>

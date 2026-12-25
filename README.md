@@ -38,3 +38,8 @@ A small 3D open-world game about petroleum engineering, made for phones. Walk, d
 - Storm job: the wind and wave limits are example values. Real limits differ by operator, helicopter and boat. Shutting in the producing wells is left out.
 - Tank fire: the main steps only. No foam rates, bund or pump capacity.
 - Distances are shortened: the platforms are only a few hundred metres from the coast.
+
+## The green valley
+North of camp. 22 real steps from licence to production, paid for with stars and money. Stars come from match-3 puzzles and from the field jobs. A refinery buys oil first, the town buys gas later. `src/content.ts` steps, texts, clients, prices; `src/match.ts` and `src/puzzle.ts` puzzles; `src/build.ts` story and economy; `src/vale.ts` buildings; `src/valeland.ts` land, river and bridge. `node tests/vale.cjs <start|0|1|2|3|drive> <folder> [land]` plays it with real taps.
+
+Simplified there: prices, rates, volumes and times are game values. No reserves estimate, economics, casing design or well decline. Wells sit close together. The steps follow one fixed order, while real projects overlap. The log answer ignores tight, shaly and fresh-water sands. The contact picture leaves out the gas cap and the transition zone.

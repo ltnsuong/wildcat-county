@@ -1,0 +1,11 @@
+import { expect, it } from 'vitest';
+import { PRODUCTS, TASKS } from '../src/content';
+it('every step is complete and every decision has one right answer', () => {
+  expect(new Set(TASKS.map((t) => t.id)).size).toBe(TASKS.length); expect(TASKS.length).toBe(22);
+  for (const t of TASKS) { expect(t.lesson.length).toBeGreaterThan(20); expect(t.before.length && t.after.length).toBeTruthy(); if (t.quiz) { expect(t.quiz.options.filter((o) => o.ok)).toHaveLength(1); expect(t.quiz.options.every((o) => o.why)).toBe(true); } if (t.styles) expect(t.styles).toHaveLength(3); }
+  expect(TASKS.map((t) => t.chapter)).toEqual([...TASKS.map((t) => t.chapter)].sort());
+});
+it('oil is sold before gas, and money is only needed once oil can be sold', () => {
+  const at = (id: string) => TASKS.findIndex((t) => t.id === id); expect(at(PRODUCTS.oil.from)).toBeLessThan(at(PRODUCTS.gas.from)); expect(TASKS.findIndex((t) => t.coins)).toBeGreaterThan(at(PRODUCTS.oil.from));
+  for (const p of Object.values(PRODUCTS)) expect(p.store).toBeGreaterThan(p.max);
+});
