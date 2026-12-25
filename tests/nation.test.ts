@@ -1,0 +1,39 @@
+import { expect, it } from 'vitest';
+import * as N from '../src/nation';
+
+const grow = (projects: number, pick = 0) => {
+  const n = N.freshNation();
+  for (let k = 0; k < projects; k++) { const l = N.plans(n); N.build(n, l[pick % l.length]); }
+  return n;
+};
+it('the country grows without end, whatever the player picks', () => {
+  for (const pick of [0, 1, 2, 3]) {
+    let last = 0;
+    const n = N.freshNation();
+    for (let k = 0; k < 500; k++) {
+      const l = N.plans(n);
+      expect(l.length).toBeGreaterThan(pick < 3 ? 2 : 0);
+      for (const p of l) { expect(p.coins).toBeGreaterThan(0); expect(Number.isFinite(p.coins)).toBe(true); }
+      N.build(n, l[pick % l.length]);
+      expect(N.people(n)).toBeGreaterThan(last); last = N.people(n);
+    }
+    expect(n.done).toBe(500);
+  }
+});
+it('every building has its own block, away from the ministry and the airport', () => {
+  const n = grow(300), at = n.lots.map((_, k) => N.placeOf(n, k)).map((p) => `${p.x},${p.z}`);
+  expect(new Set(at).size).toBe(at.length);
+  expect(at).not.toContain('0,0');
+  n.lots.forEach((l, k) => { const p = N.placeOf(n, k); if (l.b !== 'airport') expect(p.z === N.AIRPORT.z && Math.abs(p.x - N.AIRPORT.x) < 40).toBe(false); });
+  expect(n.lots.filter((l) => l.b === 'airport')).toHaveLength(1);
+  expect(n.lots.some((l) => l.lv > 1)).toBe(true);
+});
+it('buildings never move when new ones are added', () => {
+  const n = N.freshNation(), first: string[] = [];
+  for (let k = 0; k < 120; k++) { N.build(n, N.plans(n)[0]); n.lots.forEach((_, q) => { const p = JSON.stringify(N.placeOf(n, q)); expect(first[q] ??= p).toBe(p); }); }
+});
+it('ranks, cars and the good name go up', () => {
+  const a = grow(3), b = grow(40);
+  expect(N.rankOf(a)).toBe('Village'); expect(N.rankOf(b)).toBe('Big city');
+  expect(N.cars(b)).toBeGreaterThan(N.cars(a)); expect(N.bonus(b)).toBeCloseTo(1.4); expect(N.toNext(grow(200))).toBe(null);
+});

@@ -1,68 +1,75 @@
 import { describe, expect, it } from 'vitest';
 import { ideas, type Idea } from '../src/advice';
 import * as L from '../src/land';
+import * as N from '../src/nation';
 
-/** A player who only ever does what the game suggests. `other`: how often they ask for another idea. */
-function follow(i: number, contracts: number, other = 0) {
+/** A player who only does what the game suggests. `play`: wins a game when the money is short; otherwise waits for sales. `other`: how often they want another idea. */
+function follow(i: number, contracts: number, { play = true, other = 0 } = {}) {
   const l = L.makeLand(i, 0), kinds = new Map<string, number>();
-  let since = 0, t = 0, money = 3000 * L.scale(i), stars = 4, trouble = 0, n = 0;
+  let t = 0, money = 3000 * L.scale(i), trouble = 0, n = 0, waited = 0, trip = 0; const home = N.freshNation(); for (let k = 0; k < i * 7.6; k++) N.build(home, N.plans(home)[0]);
   const pass = (s: number) => {
-    for (let k = 0; k < s; k += 5) {
-      t += 5; trouble += 5; L.run(l, 5);
+    for (let k = 0; k < s; k += 4) {
+      t += 4; trouble += 4; L.run(l, 4);
       l.plots.forEach((p, j) => { if (p.s === 2) L.collect(l, j); });
       L.collectPlant(l, 'fuel'); L.collectPlant(l, 'lng');
       for (const g of L.GOODS_LIST) money += L.sell(l, g);
     }
     if (trouble > L.calm(l) && L.wells(l).length > 1 && !l.plots.some((p) => p.broken)) { trouble = 0; L.wells(l)[0].broken = true; }
   };
-  const game = () => { pass(45); stars += 2; l.count.games++; return 2; };
   const act = (x: Idea) => {
-    money -= x.coins; stars -= x.stars;
-    if (x.k === 'claim') { const p = L.claim(l, l.open.find((c) => c.n === x.n)!)!; money += p.coins; stars += p.stars; }
-    if (x.k === 'fix') { game(); l.plots[x.plot].broken = false; l.count.repairs++; }
-    if (x.k === 'explore') L.explore(l, x.plot, game());
-    if (x.k === 'drill') { game(); L.drill(l, x.plot); }
+    kinds.set(x.k, (kinds.get(x.k) ?? 0) + 1); money -= x.coins; expect(money).toBeGreaterThanOrEqual(0);
+    if (x.k === 'claim') money += L.claim(l, l.open.find((c) => c.n === x.n)!)!;
+    if (x.k === 'fix') { l.plots[x.plot].broken = false; l.count.repairs++; }
+    if (x.k === 'explore') L.explore(l, x.plot);
+    if (x.k === 'drill') L.drill(l, x.plot);
     if (x.k === 'upgrade') l.plots[x.plot].lv++;
     if (x.k === 'area') l.areas++;
     if (x.k === 'build') l.b[x.b] = (l.b[x.b] ?? 0) + 1;
-    if (x.k === 'game') { money += 150 * L.scale(i); game(); }
+    if (x.k === 'game') {
+      expect(x.missing).toBeGreaterThan(0); // games are only offered when the money is short
+      if (!play) { waited += 8; if (waited > 1200) throw Error(`waited too long in ${L.title(i)} at ${l.won}: ${l.open.map(L.says)}`); return; }
+      pass(45); money += x.missing; act(x.then); return;
+    }
+    waited = 0;
   };
   while (l.won < contracts) {
-    if (++n > 4000) throw Error(`stuck in ${L.title(i)} at ${l.won}: ${l.open.map(L.says)}, $${Math.round(money)}, ${stars} stars`);
+    if (++n > 9000) throw Error(`stuck in ${L.title(i)} at ${l.won}: ${l.open.map(L.says)}, $${Math.round(money)}`);
     pass(8);
-    const list = ideas(l, money, stars, since > 3);
+    // After three contracts the money goes home, as the game suggests
+    if (l.won - trip >= 3 && money >= 1.5 * N.plans(home)[0].coins) { trip = l.won; for (let p = N.plans(home)[0]; p.coins <= money; p = N.plans(home)[0]) { money -= p.coins; N.build(home, p); t += 6; } }
+    const list = ideas(l, money);
     expect(list.length).toBeGreaterThan(0);
     const x = list[other && n % other === 0 ? Math.min(1, list.length - 1) : 0];
-    kinds.set(x.k, (kinds.get(x.k) ?? 0) + 1);
-    expect(money).toBeGreaterThanOrEqual(x.coins);
-    expect(stars).toBeGreaterThanOrEqual(x.stars);
-    since = x.k === 'game' ? 0 : since + 1;
+
     act(x);
   }
-  return { l, minutes: t / 60, kinds, n };
+  return { l, minutes: t / 60, kinds, money, home };
 }
 
 describe('suggestions', () => {
   it('following them finishes a country, and shows all it has to offer', () => {
-    const r = follow(0, L.FINISH);
-    console.log('by suggestion', r.minutes.toFixed(0), 'min', [...r.kinds].join(' '), JSON.stringify(r.l.b));
-    expect(r.minutes).toBeLessThan(75);
-    for (const k of ['claim', 'explore', 'drill', 'upgrade', 'build', 'area', 'game', 'fix']) expect(r.kinds.has(k)).toBe(true);
+    const r = follow(0, L.FINISH), w = follow(0, L.FINISH, { play: false });
+    for (const [k, q] of [['with games', r], ['without games', w]] as const) console.log(k, q.minutes.toFixed(0), 'min, home', q.home.done, N.rankOf(q.home), [...q.kinds].join(' '), JSON.stringify(q.l.b));
+    for (const k of ['claim', 'explore', 'drill', 'upgrade', 'build', 'area']) expect(r.kinds.has(k)).toBe(true);
+    expect(r.minutes).toBeGreaterThan(8);
   });
-  it('works in every country, also for players who often want another idea', () => {
-    for (const i of [1, 2, 3, 4, 5, 6, 7, 20]) {
-      expect(follow(i, L.FINISH).minutes).toBeLessThan(90);
-      expect(follow(i, L.FINISH, 3).minutes).toBeLessThan(110);
+  it('no country ever needs a game, also the hundredth', () => {
+    for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 20, 99]) {
+      expect(follow(i, L.FINISH, { play: false }).minutes).toBeLessThan(90);
+      expect(follow(i, L.FINISH, { play: false, other: 3 }).minutes).toBeLessThan(110);
+      expect(follow(i, L.FINISH).minutes).toBeLessThan(75);
     }
   });
   it('goes on for a very long time', () => {
-    const r = follow(0, 80);
-    console.log('80 contracts', r.minutes.toFixed(0), 'min', JSON.stringify(r.l.b));
+    const r = follow(0, 80, { play: false });
+    console.log('80 contracts', r.minutes.toFixed(0), 'min, home', r.home.done, N.rankOf(r.home), JSON.stringify(r.l.b));
     expect(r.l.won).toBe(80);
+    expect(r.l.open).toHaveLength(3);
   });
   it('starts with exploring and never suggests a plant without its raw material', () => {
     const l = L.makeLand(0);
-    expect(ideas(l, 5000, 0)[0].k).toBe('explore');
+    expect(ideas(l, 5000)[0].k).toBe('explore');
+    expect(ideas(l, 0)[0].k).toBe('game');
     l.won = 12;
     expect(L.canBuild(l, 'lng')).toBe(false);
   });

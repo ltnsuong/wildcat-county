@@ -1,0 +1,164 @@
+/** The player's own country from above: a city that grows with every project, with roads, cars and planes. */
+import * as T from 'three';
+import { MAKE } from './abroad';
+import { makeBoard, type Screen } from './board';
+import { play } from './chime';
+import { about, short } from './land';
+import { rng } from './match';
+import { Kit } from './models';
+import * as N from './nation';
+import { COIN } from './portrait';
+import { ARROW, GLOBE, side } from './town';
+import { flowers, leafy, windows } from './vale';
+
+const PALE = '#e9ecef', GLASS = '#8fd0ea', HUES = ['#d23c2e', '#1f7fc4', '#f0a01e', '#2f8f6b', '#8a5cf0', '#e0567a', '#17a0a8', '#8d5a4a'], PAINT = ['#e8413a', '#1f8fd0', '#ffc928', '#ffffff', '#2f8f6b', '#8a5cf0', '#f07a2b', '#5b6b7d'];
+type Obj = T.Object3D & { userData: { tick?: (t: number, dt: number) => void } };
+
+/** A high-rise with rows of windows. */
+function tower(k: Kit, x: number, z: number, w: number, floors: number, wall: string, top: string) {
+  k.box(w, 1.7 * floors, w * 0.85, wall, x, 0.85 * floors, z).box(w + 0.4, 0.35, w * 0.85 + 0.4, top, x, 1.7 * floors + 0.15, z);
+  for (let i = 0; i < floors; i++) k.box(w - 0.7, 0.8, 0.12, GLASS, x, 1 + i * 1.7, z + w * 0.425).box(0.12, 0.8, w * 0.85 - 0.7, GLASS, x + w / 2, 1 + i * 1.7, z);
+}
+function flats(lv: number, seed: number) {
+  const k = new Kit().box(15, 0.1, 13.6, '#b9d79a', 0, 0.05, 0), f = Math.min(13, lv);
+  [[-4.6, -3.4], [0.2, -3.4], [5, -3.4], [-4.6, 3], [5, 3]].forEach(([x, z], i) => tower(k, x, z, 3.7, Math.max(2, f - ((i * 2 + seed) % 3) + (z < 0 ? 1 : 0)), ['#f7e3c0', '#cfe3f0', '#f9cfc0', '#ffffff'][(i + seed) % 4], HUES[(i * 3 + seed) % 8]));
+  leafy(k, 0.2, 3, 0.8); flowers(k, 0.2, 5.2, 12, 1.6, seed);
+  return k.mesh();
+}
+function shops(lv: number, seed: number) {
+  const k = new Kit().box(15, 0.1, 13.6, '#e6d7b4', 0, 0.05, 0), n = Math.min(4, 1 + lv), up = Math.min(5, Math.floor(lv / 3));
+  for (let i = 0; i < n; i++) {
+    const x = (i - (n - 1) / 2) * 3.6, c = HUES[(i * 3 + seed) % 8];
+    k.box(3.3, 2.6, 5, '#fbf3e2', x, 1.3, -2.6).box(2.7, 1.3, 0.12, GLASS, x, 1.05, -0.05);
+    for (let s = 0; s < 4; s++) k.box(0.82, 0.14, 1.7, s % 2 ? '#ffffff' : c, x - 1.24 + s * 0.83, 2.2, 0.6, [0.3, 0, 0]);
+    for (let u = 0; u < up; u++) k.box(3.3, 1.7, 5, ['#f7e3c0', '#cfe3f0'][(i + u) % 2], x, 3.45 + u * 1.7, -2.6).box(2.2, 0.8, 0.12, GLASS, x, 3.5 + u * 1.7, -0.05);
+    k.box(3.5, 0.3, 5.2, c, x, 2.75 + up * 1.7, -2.6);
+  }
+  for (const x of [-4.5, 0, 4.5]) k.cyl(0.08, 0.08, 1.8, PALE, x, 0.9, 4.2).add(new T.ConeGeometry(1.3, 0.7, 8), HUES[(seed + Math.abs(x)) & 7], [x, 2, 4.2]).cyl(0.7, 0.7, 0.1, '#a9713f', x, 0.8, 4.2);
+  return k.mesh();
+}
+function office(lv: number, seed: number) {
+  const k = new Kit().box(15, 0.1, 13.6, '#dfe5e8', 0, 0.05, 0), f = Math.min(20, 5 + lv * 2), c = HUES[seed % 8];
+  k.box(7, 1.75 * f, 6, '#58a6c9', -1.6, 0.875 * f, -1.4); for (let i = 1; i <= f; i++) k.box(7.15, 0.35, 6.15, '#f4f8fa', -1.6, i * 1.75, -1.4);
+  k.box(1, 1.75 * f + 1.6, 6.3, c, 2.2, 0.875 * f + 0.8, -1.4).beam([-1.6, 1.75 * f, -1.4], [-1.6, 1.75 * f + 3.2, -1.4], 0.2, PALE);
+  if (lv > 2) tower(k, 5, -2, 3.4, Math.min(12, 2 + lv), '#f4efe4', c);
+  k.cyl(1.7, 1.8, 0.4, PALE, -1.6, 0.25, 4.6).cyl(1.4, 1.4, 0.1, '#49b4dd', -1.6, 0.46, 4.6); leafy(k, 4.6, 4.4, 0.7); leafy(k, -6, 4.4, 0.7);
+  return k.mesh();
+}
+function solar(lv: number) {
+  const k = new Kit().box(15, 0.08, 13.6, '#a8cf7a', 0, 0.04, 0), rows = Math.min(4, 1 + lv);
+  for (let r = 0; r < rows; r++) for (let i = 0; i < 4; i++) k.box(3, 0.12, 1.9, '#1d4f8f', -5.1 + i * 3.4, 1, -4.8 + r * 3.2, [0.45, 0, 0]).box(2.8, 0.13, 0.1, '#9fd0f0', -5.1 + i * 3.4, 1.02, -4.8 + r * 3.2, [0.45, 0, 0]).cyl(0.1, 0.1, 1, PALE, -5.1 + i * 3.4, 0.5, -4.8 + r * 3.2);
+  return k.mesh();
+}
+const inside = (o: Obj, s: number) => { const g: Obj = new T.Group(); o.scale.setScalar(s); g.add(o); g.userData.tick = o.userData.tick; return g; };
+function model(b: N.HomeId, lv: number, seed: number): Obj {
+  const hue = HUES[seed % 8];
+  switch (b) {
+    case 'homes': return lv > 2 ? flats(lv, seed) : inside(MAKE.homes(lv * 3 + 1, hue), 0.95);
+    case 'shops': return shops(lv, seed);
+    case 'office': return office(lv, seed);
+    case 'solar': return solar(lv);
+    case 'airport': return inside(MAKE.airport(lv, hue), 0.82);
+    case 'stadium': return inside(MAKE.stadium(lv, hue), 0.88);
+    default: return MAKE[b](lv, hue);
+  }
+}
+/** The ministry in the middle. It grows with the country. */
+function ministry(step: number): Obj {
+  const g: Obj = new T.Group(), k = new Kit().box(16, 0.14, 15, '#efe6d2', 0, 0.07, 0), f = 1 + Math.min(4, Math.ceil(step / 2)), h = 2.6 * f;
+  k.box(11, h, 5.5, '#fbf3e2', 0, h / 2, -3).box(11.8, 0.5, 6.4, '#c8513a', 0, h + 0.2, -3).box(12, 0.5, 2.4, PALE, 0, 0.35, 0.6);
+  for (let i = 0; i < 6; i++) k.cyl(0.28, 0.32, 2.7, '#ffffff', -4.5 + i * 1.8, 1.8, 0.7);
+  k.box(10.6, 0.5, 1.8, '#ffffff', 0, 3.2, 0.7); for (let i = 1; i < f; i++) windows(k, 10, -0.2, 1.4 + i * 2.6, GLASS);
+  k.cyl(1.8, 1.9, 1.2, '#fbf3e2', 0, h + 1, -3).add(new T.SphereGeometry(1.9, 20, 8, 0, 6.3, 0, 1.57), '#2f9f8f', [0, h + 1.6, -3]).cyl(0.07, 0.07, 3.4, PALE, 0, h + 4.6, -3);
+  k.cyl(1.8, 2, 0.5, PALE, 0, 0.3, 4.6).cyl(1.5, 1.5, 0.1, '#49b4dd', 0, 0.56, 4.6).cyl(0.2, 0.3, 1.4, PALE, 0, 0.9, 4.6); flowers(k, -5, 4.6, 14, 1.8, 3); flowers(k, 5, 4.6, 14, 1.8, 5);
+  const flag = new Kit().box(2.2, 1.2, 0.08, '#ffc928', 1.1, 0, 0).box(2.2, 0.4, 0.1, '#e8413a', 1.1, 0.4, 0).mesh(); flag.position.set(0, h + 5.6, -3);
+  g.add(k.mesh(), flag); g.userData.tick = (t) => { flag.rotation.y = 0.25 * Math.sin(t * 2.2); };
+  return g;
+}
+
+function makeScene() {
+  const scene = new T.Scene(), sun = new T.DirectionalLight('#fff4dc', 2.5), M = new T.Matrix4(), Q = new T.Quaternion(), UP = new T.Vector3(0, 1, 0), P = new T.Vector3(), S = new T.Vector3(); scene.background = new T.Color('#bfe3f2'); scene.fog = new T.Fog('#bfe3f2', 150, 360);
+  scene.add(sun, sun.target, new T.HemisphereLight('#dff1ff', '#b99a72', 1.6)); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06; Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 260 });
+  const now = new Map<string, { key: string; o: Obj }>(), pops: { o: T.Object3D; t: number }[] = [], r = rng(77); let roads: T.Mesh | null = null, ready = false, used: { x: number; z: number }[] = [], traffic = 0;
+  const trees: { x: number; z: number; s: number; cell: number }[] = []; let wood!: T.InstancedMesh, fleet!: T.InstancedMesh;
+  function start() {
+    ready = true; const g = new T.PlaneGeometry(560, 520, 70, 65).rotateX(-Math.PI / 2), p = g.attributes.position, col = new Float32Array(p.count * 3), A = new T.Color('#86c25a'), B = new T.Color('#a5cf6c'), H = new T.Color('#5d9d4e'), C = new T.Color();
+    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), far = Math.max(0, Math.hypot(x, z) - 160), hill = Math.min(1, far / 70) * (14 + 10 * Math.sin(x * 0.045) * Math.cos(z * 0.05)); p.setY(i, hill - 0.03); C.copy(A).lerp(B, 0.5 + 0.25 * Math.sin(x * 0.08) + 0.25 * Math.sin(z * 0.07 + x * 0.03)).lerp(H, Math.min(1, hill / 12)); C.toArray(col, i * 3); }
+    g.setAttribute('color', new T.BufferAttribute(col, 3)); g.computeVertexNormals(); const land = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true })); land.receiveShadow = true; scene.add(land);
+    // Every free block is a little wood until something is built there; beyond the grid the woods go on
+    N.CELLS.forEach((c, k) => { const w = N.cellAt(c); for (let i = 0; i < 3; i++) trees.push({ x: w.x + (r() - 0.5) * 15, z: w.z + (r() - 0.5) * 14, s: 0.8 + r() * 0.8, cell: k }); }); for (let i = 0; i < 6; i++) trees.push({ x: N.AIRPORT.x + (r() - 0.5) * 60, z: N.AIRPORT.z + (r() - 0.5) * 12, s: 1, cell: -1 }); for (let i = 0; i < 260; i++) { const a = r() * 6.283, d = 125 + r() * 45; trees.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s: 1 + r(), cell: -2 }); }
+    const one = leafy(new Kit(), 0, 0, 1.1).mesh(); wood = new T.InstancedMesh(one.geometry, one.material, trees.length); wood.castShadow = true; wood.frustumCulled = false; scene.add(wood);
+    const car = new Kit().box(1.5, 0.7, 3.1, '#ffffff', 0, 0.65, 0).box(1.3, 0.6, 1.6, '#29404e', 0, 1.25, -0.2).box(1.2, 0.12, 1.4, '#ffffff', 0, 1.6, -0.2).box(1.7, 0.45, 0.6, '#22262c', 0, 0.3, 1).box(1.7, 0.45, 0.6, '#22262c', 0, 0.3, -1).mesh(); fleet = new T.InstancedMesh(car.geometry, car.material, 70); fleet.castShadow = true; fleet.frustumCulled = false; for (let i = 0; i < 70; i++) fleet.setColorAt(i, new T.Color(PAINT[(i * 5) % 8])); fleet.count = 0; scene.add(fleet);
+  }
+  const put = (id: string, key: string, x: number, z: number, make: () => Obj, pop: boolean) => { const c = now.get(id); if (c?.key === key) return; if (c) { c.o.removeFromParent(); c.o.traverse((m) => (m as T.Mesh).geometry?.dispose()); } const o = make(); o.position.set(x, 0.06, z); scene.add(o); now.set(id, { key, o }); if (pop) { pops.push({ o, t: 0 }); o.scale.y = 0.001; } };
+  return {
+    scene,
+    sync(n: N.Nation, pop: boolean) {
+      if (!ready) start(); const step = N.toNext(n) ? [4, 10, 20, 36, 60, 100, 170].filter((x) => n.done >= x).length : 7; put('ministry', String(step), 0, 0, () => ministry(step), pop && now.has('ministry'));
+      n.lots.forEach((l, k) => { const w = N.placeOf(n, k); put(`lot${k}`, `${l.b}${l.lv}`, w.x, w.z, () => model(l.b, l.lv, k * 3 + 1), pop); });
+      const cells = n.lots.filter((l) => l.b !== 'airport').length, port = cells < n.lots.length; if (used.length !== cells + 1 || !roads) {
+        used = [{ x: 0, z: 0 }, ...N.CELLS.slice(0, cells).map(N.cellAt)]; roads?.removeFromParent(); roads?.geometry.dispose(); const k = new Kit(), X = N.PITCH.x, Z = N.PITCH.z;
+        for (const c of used) { k.box(X + 4, 0.05, 4, '#6b6f77', c.x, 0, c.z - Z / 2).box(X + 4, 0.05, 4, '#6b6f77', c.x, 0, c.z + Z / 2).box(4, 0.05, Z + 4, '#6b6f77', c.x - X / 2, 0, c.z).box(4, 0.05, Z + 4, '#6b6f77', c.x + X / 2, 0, c.z).box(X - 4, 0.08, Z - 4, '#d9d6cb', c.x, 0, c.z); for (const d of [-5, 0, 5]) k.box(2, 0.02, 0.2, '#ffffff', c.x + d, 0.035, c.z - Z / 2).box(2, 0.02, 0.2, '#ffffff', c.x + d, 0.035, c.z + Z / 2).box(0.2, 0.02, 2, '#ffffff', c.x - X / 2, 0.035, c.z + d).box(0.2, 0.02, 2, '#ffffff', c.x + X / 2, 0.035, c.z + d); }
+        roads = k.mesh({ shadow: false }); scene.add(roads);
+      }
+      trees.forEach((q, i) => { const gone = (q.cell >= 0 && q.cell < cells) || (q.cell === -1 && port), y = q.cell === -2 ? Math.min(1, Math.max(0, Math.hypot(q.x, q.z) - 160) / 70) * 8 : 0; wood.setMatrixAt(i, M.compose(P.set(q.x, y, q.z), Q.setFromAxisAngle(UP, i), S.setScalar(gone ? 0 : q.s))); }); wood.instanceMatrix.needsUpdate = true; traffic = N.cars(n);
+    },
+    tick(t: number, dt: number, calm: boolean, focus: { x: number; z: number }) {
+      if (!ready) return; sun.position.set(focus.x + 46, 78, focus.z + 40); sun.target.position.set(focus.x, 0, focus.z); for (const v of now.values()) v.o.userData.tick?.(t, dt);
+      for (let i = pops.length - 1; i >= 0; i--) { const q = pops[i]; q.t += dt * (calm ? 9 : 1.4); const k = Math.min(1, q.t); q.o.scale.y = k === 1 ? 1 : Math.max(0.001, 1 - (1 - k) ** 3 + 0.18 * Math.sin(k * Math.PI)); if (k === 1) pops.splice(i, 1); }
+      // Every car drives around a block, on the right side of the road
+      const hx = N.PITCH.x / 2 - 1, hz = N.PITCH.z / 2 - 1, all = 4 * (hx + hz); fleet.count = traffic;
+      for (let i = 0; i < traffic; i++) { const c = used[Math.floor(((i * 0.618 + 0.3) % 1) * used.length)]; let s = (((i * 0.414) % 1) * all + t * (3.2 + (i % 4) * 0.5)) % all, x = 0, z = 0, a = 0; if (s < 2 * hx) { x = -hx + s; z = -hz; a = Math.PI / 2; } else if ((s -= 2 * hx) < 2 * hz) { x = hx; z = -hz + s; } else if ((s -= 2 * hz) < 2 * hx) { x = hx - s; z = hz; a = -Math.PI / 2; } else { x = -hx; z = hz - (s - 2 * hx); a = Math.PI; } fleet.setMatrixAt(i, M.compose(P.set(c.x + x, 0.06, c.z + z), Q.setFromAxisAngle(UP, a), S.setScalar(1.05))); }
+      fleet.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+const PEOPLE = '<svg viewBox="0 0 48 48" class="ico" aria-hidden="true"><circle cx="17" cy="15" r="8" fill="#7a3f8c"/><path d="M3 43c0-20 28-20 28 0z" fill="#7a3f8c"/><circle cx="34" cy="18" r="7" fill="#e8503a"/><path d="M27 43c0-6-1-11-3-14 10-5 21 0 21 14z" fill="#e8503a"/></svg>';
+export const HOUSE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 22h30v21H9z" fill="#f7e3c0"/><path d="M3 24L24 5l21 19-4 4L24 13 7 28z" fill="#d23c2e"/><path d="M19 29h10v14H19z" fill="#8a5a34"/></svg>';
+const CRANE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 44V8h28v5H17v31z" fill="#f0a01e"/><path d="M34 13v10" stroke="#46525e" stroke-width="3"/><path d="M26 23h16v11H26z" fill="#1f7fc4"/><path d="M5 40h38v5H5z" fill="#46525e"/></svg>', PLAY = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 13h20a12 12 0 0 1 12 14c-1 9-8 12-13 5H15C10 39 3 36 2 27a12 12 0 0 1 12-14z" fill="#8a5cf0"/><path d="M14 18v10M9 23h10" stroke="#fff" stroke-width="4"/><circle cx="33" cy="20" r="3" fill="#ffd23c"/><circle cx="37" cy="26" r="3" fill="#ff7a5c"/></svg>';
+
+export interface HomeHost {
+  nation: N.Nation; money(): number; pay(n: number): void; store(): void; gain(n: number): void; screen: Screen; calm: boolean; badge(): string; rank(): string; world(): void;
+  /** One game that pays for something. True when it was won. */
+  earn(missing: number): Promise<boolean>; card(html: string): Promise<number>;
+  /** Dollars per minute from the last country, and its name. */
+  income(): { name: string; perMinute: number } | null;
+  abroad(): void; busy(): boolean;
+}
+export function makeHomeland(h: HomeHost) {
+  const root = document.querySelector<HTMLElement>('#nation')!, view = makeScene(), n = h.nation, $n = (x: number) => `$${short(x)}`; let idea = 0, barKey = '', on = false;
+  root.innerHTML = `<div class="pins"></div><header><button class="walk lv" data-do="level"></button><span class="chip" id="n-people">${PEOPLE}<b></b></span><span class="chip" id="n-coins">${COIN}<b></b></span><b class="where"></b></header>${side([['world', GLOBE, 'World']])}<p class="b-tip" role="status"></p><footer><div class="stores"></div><div class="nowbar"></div></footer>`;
+  const reach = () => { const c = n.lots.filter((l) => l.b !== 'airport').length, k = N.CELLS[Math.min(N.CELLS.length - 1, c)]; return Math.max(Math.abs(k.i), Math.abs(k.j)); };
+  const b = makeBoard(root, { screen: h.screen, calm: h.calm, origin: { x: 0, z: 0 }, dist: () => (innerWidth < innerHeight ? 66 : 54), clamp(g) { const m = reach() * 20 + 6; g.x = Math.min(m, Math.max(-m, g.x)); g.z = Math.min(m + 12, Math.max(-m, g.z)); }, click: (k, id) => { if (!h.busy()) act(k, id); },
+    ground(x, y) { if (h.busy()) return; let best = -1, d = 48; n.lots.forEach((_, k) => { const w = N.placeOf(n, k), s = h.screen(w.x, 2, w.z), e = s.ok ? Math.hypot(s.x - x, s.y - y) : 999; if (e < d) { d = e; best = k; } }); if (best >= 0) void sheet(best); } }), { q, tip } = b;
+  const list = () => N.plans(n), plan = () => { const l = list(); return l[idea % l.length]; }, where = (p: N.Plan) => (p.lot < n.lots.length ? N.placeOf(n, p.lot) : p.b === 'airport' ? N.AIRPORT : N.cellAt(N.CELLS[n.lots.filter((l) => l.b !== 'airport').length]));
+  function construct(p: N.Plan) {
+    const w = where(p), was = N.rankOf(n); h.pay(p.coins); N.build(n, p); h.gain(20); idea = 0; b.look(w.x, w.z + 6); view.sync(n, true); play.build(); b.bump(q('#n-people')); h.store(); const is = N.rankOf(n);
+    if (is !== was) { play.win(); void h.card(`<div class="card"><p class="medal">${N.people(n) > 9999 ? short(N.people(n)) : N.people(n)}</p><h2>${is}!</h2><p>Your country has grown. ${N.people(n).toLocaleString('en-US')} people live and work here now.</p><p>Clients abroad pay you ${Math.round((N.bonus(n) - 1) * 100)}% more, because your country has a good name.</p><button class="go" data-v="1">Keep building</button></div>`); } else tip(`${N.HOMES[p.b].name}${p.lv > 1 ? `, level ${p.lv}` : ''}: ${N.HOMES[p.b].why.toLowerCase()}.`);
+  }
+  async function make(p: N.Plan) { const miss = p.coins - h.money(); if (miss > 0 && !(await h.earn(miss))) return; construct(p); }
+  async function sheet(k: number) {
+    const l = n.lots[k], c = N.price(n, l.b), miss = c - h.money(), w = N.placeOf(n, k); b.look(w.x, w.z + 8);
+    if (await h.card(`<div class="card"><header class="end"><button class="x" data-v="0" aria-label="Close">×</button></header><div class="bigico">${CRANE}</div><h2>${N.HOMES[l.b].name}, level ${l.lv}</h2><p>${N.HOMES[l.b].why}. A larger building brings ${N.HOMES[l.b].people} more people.</p><button class="go" data-v="1">${miss > 0 ? 'Play a game to pay for it' : `Upgrade for ${$n(c)}`}</button>${miss > 0 ? `<p class="short">You need ${$n(about(miss))} more.</p>` : ''}</div>`)) await make({ b: l.b, lot: k, lv: l.lv + 1, coins: c });
+  }
+  function act(k: string, id: string) {
+    play.tap(); if (k === 'site') { void make(plan()); return; } if (k === 'hall') { const t = N.toNext(n); tip(`${N.rankOf(n)}, ${N.people(n).toLocaleString('en-US')} people. ${t ? `${t.left} more ${t.left === 1 ? 'project' : 'projects'} to become a ${t.name.toLowerCase()}.` : 'Known all over the world.'}`); return; }
+    if (id === 'build') void make(plan()); else if (id === 'other') { idea++; const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'show') { const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'abroad') h.abroad(); else if (id === 'world') h.world(); else if (id === 'level') tip(h.rank());
+  }
+  return {
+    scene: view.scene, tip, get on() { return on; }, get view() { return b.view; },
+    show(v: boolean) { if (v) { view.sync(n, false); barKey = ''; if (!on) { idea = 0; const w = where(plan()); b.look(w.x * 0.5, w.z * 0.5 + 5, true); } } on = v; b.show(v); },
+    hide(v: boolean) { b.show(!v); },
+    tick(t: number, dt: number) { view.tick(t, dt, h.calm, b.at); },
+    draw(dt: number) {
+      if (!b.on) return; b.begin(dt); const p = plan(), w = where(p), miss = p.coins - h.money(), up = p.lot < n.lots.length, name = N.HOMES[p.b].name;
+      b.pin('site:x', up ? 'up can here' : 'spot new here', up ? `${ARROW}<b>${p.lv}</b>` : `${CRANE}<b>${name}</b>`, `${name}, ${up ? 'upgrade' : 'build'}`, w.x, up ? 0.5 : 1, w.z + (up ? 5 : 0)); b.pin('hall:x', 'up', `<b>${N.rankOf(n)}</b>`, 'About your country', 0, 0.5, 7); b.end();
+      const key = [p.b, p.lot, p.lv, miss > 0 && about(miss)].join('|');
+      if (key !== barKey) { const fresh = !barKey.startsWith([p.b, p.lot, p.lv].join('|')); barKey = key; const title = up ? `${name}, level ${p.lv}` : `Build: ${name.toLowerCase()}`;
+        q('.nowbar').innerHTML = `<div class="now idea"><button class="art" data-do="show" aria-label="Show the place">${miss > 0 ? PLAY : CRANE}</button><div><b>${title}</b><p>${miss > 0 ? `You need ${$n(about(miss))} more. Win a quick game and it is paid.` : `${N.HOMES[p.b].why}.`}</p></div><button class="go" data-do="build">${miss > 0 ? 'Play' : `${up ? 'Upgrade' : 'Build'}<br>${$n(p.coins)}`}</button></div><button class="go plain other" data-do="${miss > 0 ? 'abroad' : 'other'}">${miss > 0 ? 'Earn<br>abroad' : 'Other<br>idea'}</button>`; if (fresh) b.bump(q('.idea .art')); }
+      b.text([['#n-coins b', $n(h.money())], ['#n-people b', short(N.people(n))], ['.lv', h.badge()], ['.where', N.rankOf(n)]]);
+      const i = h.income(); b.hint(!n.done ? 'This is your own country. The money you earn abroad builds it.' : miss > 0 && i ? `${i.name} sends you ${$n(i.perMinute)} a minute.` : '');
+    },
+  };
+}

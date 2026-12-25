@@ -1,7 +1,8 @@
 /** The valley from above: clients walk up and buy, wells put out barrels, and you tap to collect and sell. */
-import { PEOPLE, PRODUCTS, type Product, type Task, type Who } from './content';
+import { CHAPTERS, PEOPLE, PRODUCTS, type Product, type Task, type Who } from './content';
 import { play } from './chime';
-import { COIN, portrait, STAR } from './portrait';
+import { HOUSE } from './homeland';
+import { COIN, portrait } from './portrait';
 import { makeBoard } from './board';
 import { MARKET, SOURCES, type Source, type Vale } from './vale';
 
@@ -18,22 +19,22 @@ const HAMMER = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M27 17L9 38
 
 export interface Deal { need: number; have: number; pay: number; ask: string }
 export interface Shop {
-  stars(): number; coins(): number; level(): number; task(): Task | undefined; cost(t: Task): number; short(t: Task): string;
+  coins(): number; open(): boolean; task(): Task | undefined; cost(t: Task): number; short(t: Task): string;
   /** The open order of a product; null when it cannot be made yet. */
   deal(p: Product): Deal | null; clients(): Product[]; ready(s: Source): number; stock(p: Product): number;
   /** Moves what is waiting at a source into the tanks. Returns how much fitted. */
   collect(s: Source): number; sell(p: Product): number;
-  act(what: 'do' | 'puzzle' | 'steps' | 'leave' | 'world' | 'games'): void; badge(): string; rank(): string; cap(o: Source): number; auto(p: Product): boolean; up(p: Product): number; upCost(p: Product): number; upgrade(p: Product): void;
+  act(what: 'do' | 'pay' | 'steps' | 'leave' | 'world' | 'home'): void; badge(): string; rank(): string; cap(o: Source): number; auto(p: Product): boolean; up(p: Product): number; upCost(p: Product): number; upgrade(p: Product): void;
   screen(x: number, y: number, z: number): { x: number; y: number; ok: boolean }; calm: boolean;
 }
 const num = (n: number) => Math.floor(n).toLocaleString('en-US');
-export const GLOBE = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="#2f9fe0"/><path d="M10 13q9-8 17-6l-2 8-8 3 2 7-6 5-8-5q0-7 5-12zM29 22l10-3 4 6-4 10-9 5-3-9z" fill="#58b34b"/></svg>', PAD = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 13h20a12 12 0 0 1 12 14c-1 9-8 12-13 5H15C10 39 3 36 2 27a12 12 0 0 1 12-14z" fill="#8a5cf0"/><path d="M14 18v10M9 23h10" stroke="#fff" stroke-width="4"/><circle cx="33" cy="20" r="3" fill="#ffd23c"/><circle cx="37" cy="26" r="3" fill="#ff7a5c"/></svg>';
+export const GLOBE = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" fill="#2f9fe0"/><path d="M10 13q9-8 17-6l-2 8-8 3 2 7-6 5-8-5q0-7 5-12zM29 22l10-3 4 6-4 10-9 5-3-9z" fill="#58b34b"/></svg>';
 export const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 10h-5v8H8v-8H3z" fill="#fff"/></svg>';
 export const side = (list: [string, string, string][]) => `<nav class="side">${list.map(([d, i, t]) => `<button data-do="${d}">${i}<b>${t}</b></button>`).join('')}</nav>`;
 
 export function makeTown(s: Shop, vale: Vale) {
   const root = document.querySelector<HTMLElement>('#town')!;
-  root.innerHTML = `<div class="pins"></div><header><button class="walk" data-do="leave">Walk</button><button class="walk lv" data-do="level"></button><span class="chip" id="t-stars">${STAR}<b></b></span><span class="chip" id="t-coins">${COIN}<b></b></span></header>${side([['world', GLOBE, 'World'], ['games', PAD, 'Games']])}<p class="b-tip" id="t-tip" role="status"></p><footer><div class="stores"></div><div class="nowbar"></div></footer>`;
+  root.innerHTML = `<div class="pins"></div><header><button class="walk" data-do="leave">Walk</button><button class="walk lv" data-do="level"></button><span class="chip" id="t-coins">${COIN}<b></b></span></header>${side([['world', GLOBE, 'World'], ['home', HOUSE, 'Home']])}<p class="b-tip" id="t-tip" role="status"></p><footer><div class="stores"></div><div class="nowbar"></div></footer>`;
   let barKey = '', helped = 0; const far = () => vale.has('subsea') || vale.has('lng');
   const b = makeBoard(root, { screen: s.screen, calm: s.calm, origin: vale.world, dist: () => (innerWidth < innerHeight ? (s.clients().length > 3 ? 62 : 56) : 50), click: (k, id, from) => pick[k](id, from),
     clamp(goal) { const f = far(), a = vale.has('airport'); goal.x = Math.min(88, Math.max(f ? -240 : a ? -150 : -58, goal.x)); goal.z = Math.min(f && goal.x < -150 ? 185 : 48, Math.max(-44, goal.z)); } }), { q, tip, fly, bump } = b;
@@ -51,7 +52,7 @@ export function makeTown(s: Shop, vale: Vale) {
       if (o.have < o.need) { play.talk(); tip(`${name}: ${o.ask} I need ${num(o.need - o.have)} more ${c.unit}. ${p === 'fuel' ? 'The refinery uses crude oil that is not promised to Marta.' : ''}`); return; }
       const pay = sale(p, from, false); if (!pay) return; helped |= 2; tip(`${name} paid $${num(pay)}. Thank you!`, 2600);
     },
-    task() { const t = s.task(); if (!t) return; const no = s.short(t); if (no) { play.no(); tip(no); } else s.act('do'); },
+    task() { const t = s.task(); if (!t) return; const no = s.short(t); s.act(no ? 'pay' : 'do'); },
     store(id) { if (id === 'clients') { b.look(MARKET.x + 4, 15); return; } const o = SOURCES.filter((x) => x.p === id).sort((a, c) => s.ready(c) - s.ready(a))[0]; b.look(o.x, o.z + 4); },
     do(id) { play.tap(); if (id === 'level') tip(s.rank()); else s.act(id as 'do'); },
   };
@@ -70,11 +71,11 @@ export function makeTown(s: Shop, vale: Vale) {
       for (const p of s.clients()) { const c = vale.guest(p); if (!c) continue; const o = s.deal(p), ok = !!o && o.have >= o.need, w: Who = PRODUCTS[p].who; b.pin(`client:${p}`, ok ? 'buy ok' : 'buy', `<i class="face">${portrait(w)}</i>${icon(p)}<b>${!o ? 'Wanted' : ok ? `$${num(o.pay)}` : `${num(o.have)}/${num(o.need)}`}</b>${o && !ok ? `<em style="--f:${Math.round((o.have / o.need) * 20) * 5}%"></em>` : ''}${o && s.auto(p) ? '<u class="auto">Automatic</u>' : ''}`, `${PEOPLE[w].name} wants ${PRODUCTS[p].label}${ok ? ', ready to sell' : ''}`, c.x, 5.4, c.z); }
       const t = s.task(); if (t && !s.short(t)) b.pin('task:x', 'must', HAMMER, t.title, t.at.x, 7, t.at.z);
       b.end();
-      const made = s.clients().filter((p) => s.deal(p)), cheap = made.filter((p) => s.coins() >= s.upCost(p)).sort((x, y) => s.upCost(x) - s.upCost(y)), lift = !t || s.short(t) ? cheap.find((p) => s.up(p) < 2) ?? (t ? undefined : cheap[0]) : undefined, key = [lift, lift && s.up(lift), t?.id, t && s.short(t), s.level(), made.join()].join('|');
+      const made = s.clients().filter((p) => s.deal(p)), cheap = made.filter((p) => s.coins() >= s.upCost(p)).sort((x, y) => s.upCost(x) - s.upCost(y)), lift = !t || s.short(t) ? cheap.find((p) => s.up(p) < 2) ?? (t ? undefined : cheap[0]) : undefined, key = [lift, lift && s.up(lift), t?.id, t && s.short(t), s.open(), made.join()].join('|');
       if (key !== barKey) { barKey = key; const no = t && s.short(t);
         q('.stores').innerHTML = made.length ? `<button class="store" data-pin="store:clients" aria-label="Go to the clients"><svg viewBox="0 0 48 46" class="prod" aria-hidden="true"><circle cx="17" cy="14" r="8" fill="#7a3f8c"/><path d="M3 41c0-20 28-20 28 0z" fill="#7a3f8c"/><circle cx="34" cy="17" r="7" fill="#e8503a"/><path d="M27 41c0-6-1-11-3-14 10-5 21 0 21 14z" fill="#e8503a"/></svg><b>Clients</b></button>${made.map((p) => `<button class="store" data-p="${p}" data-pin="store:${p}" aria-label="${PRODUCTS[p].label} in the tanks">${icon(p)}<b></b></button>`).join('')}` : '';
-        q('.nowbar').innerHTML = `${lift ? `<div class="now idea"><i class="art">${icon(lift)}</i><div><b>Upgrade ${PRODUCTS[lift].label} to level ${s.up(lift) + 1}</b><p>${s.up(lift) < 2 ? 'It will sell by itself.' : 'It will produce 20% more.'}</p></div><button class="go" data-pin="up:${lift}">Upgrade<br>$${num(s.upCost(lift))}</button></div>` : t ? `<div class="now"><button class="face" data-do="steps" aria-label="Your steps so far">${portrait(t.before[0].who)}</button><div><b>${t.title}</b><p class="cost">${no || `${t.stars} ${STAR}${t.coins ? ` $${num(s.cost(t))} ${COIN}` : ''}`}</p></div>${no ? '' : '<button class="go" data-do="do">Do it</button>'}</div>` : ''}${t ? '' : `<button class="go" data-do="world" style="flex:1">Travel to the next country</button>`}<button class="go puz${no ? '' : ' plain'}" data-do="puzzle">Puzzle<br>${s.level()}</button>`; }
-      b.text([['#t-stars b', num(s.stars())], ['#t-coins b', `$${num(s.coins())}`], ['.lv', s.badge()], ...made.map((p): [string, string] => [`.store[data-p="${p}"] b`, num(s.stock(p))])]);
+        q('.nowbar').innerHTML = `${lift ? `<div class="now idea"><i class="art">${icon(lift)}</i><div><b>Upgrade ${PRODUCTS[lift].label} to level ${s.up(lift) + 1}</b><p>${s.up(lift) < 2 ? 'It will sell by itself.' : 'It will produce 20% more.'}</p></div><button class="go" data-pin="up:${lift}">Upgrade<br>$${num(s.upCost(lift))}</button></div>` : t ? `<div class="now idea"><button class="face art" data-do="steps" aria-label="Your steps so far">${portrait(t.before[0].who)}</button><div><b>${t.title}</b><p>${no ? `${no} Win a quick game and it is paid.` : CHAPTERS[t.chapter].name}</p></div><button class="go" data-do="${no ? 'pay' : 'do'}">${no ? 'Play' : `Do it<br>$${num(s.cost(t))}`}</button></div>` : `<div class="now idea"><i class="art">${HOUSE}</i><div><b>The valley is complete</b><p>Now build your own country.</p></div><button class="go" data-do="home">Fly home</button></div>`}`; }
+      b.text([['#t-coins b', `$${num(s.coins())}`], ['.lv', s.badge()], ...made.map((p): [string, string] => [`.store[data-p="${p}"] b`, num(s.stock(p))])]);
       b.hint(!made.length ? (t?.chapter === 0 && s.short(t) === '' ? 'Marta is waiting for oil. Tap Do it to take the next step.' : '') : !(helped & 1) && SOURCES.some((o) => !s.auto(o.p) && s.ready(o) >= s.cap(o) * 0.2) ? 'The wells are producing. Tap the barrels to collect them.' : !(helped & 2) && made.some((p) => s.deal(p)!.have >= s.deal(p)!.need) ? 'A client is happy to pay. Tap the green bubble to sell.' : made.every((p) => !s.auto(p)) && made.some((p) => s.coins() >= s.upCost(p)) ? '' : '');
     },
   };

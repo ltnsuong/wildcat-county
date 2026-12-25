@@ -161,7 +161,7 @@ async function advance() {
   const { def, mistakes } = job, st = E.stars(mistakes), pay = E.payFor(def.pay, mistakes), first = !save.stars[def.id];
   save.money += pay; save.stars[def.id] = Math.max(save.stars[def.id] ?? 0, st); save.runs[def.id] = (save.runs[def.id] ?? 0) + 1; build.reward(st); dropJob(); store(); audio.done();
   $('win-name').textContent = def.name; $('win-pay').textContent = `$${pay.toLocaleString('en')}`; $('win-lesson').textContent = def.lesson; $('win-stars').innerHTML = starRow(st);
-  $('win-more').textContent = `${st} ${st === 1 ? 'star' : 'stars'} to spend in the green valley.${first && done() === JOBS.length ? ' You have done every job in the county. You can repeat any of them with new numbers.' : ''}`;
+  $('win-more').textContent = `The money helps to build your valley and your country.${first && done() === JOBS.length ? ' You have done every job in the county. You can repeat any of them with new numbers.' : ''}`;
   $('win').hidden = false; $('win-ok').focus();
 }
 const starRow = (n: number) => `<span role="img" aria-label="${n} of 3 stars">${[1, 2, 3].map((i) => `<svg viewBox="0 0 24 24" class="${i <= n ? 'lit' : ''}"><path d="M12 2l3 6.6 7.2.8-5.4 4.8 1.6 7.1L12 17.6l-6.4 3.7 1.6-7.1L1.8 9.4 9 8.6z"/></svg>`).join('')}</span>`;

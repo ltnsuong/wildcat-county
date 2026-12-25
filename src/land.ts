@@ -34,7 +34,7 @@ export const BUILD_IDS = Object.keys(BUILDS) as BuildId[];
 
 /** s: 0 untouched, 1 found, 2 producing, 3 dry, 4 forest */
 export interface Plot { s: 0 | 1 | 2 | 3 | 4; p: 'oil' | 'gas'; size: number; lv: number; ready: number; broken?: boolean }
-export type Goal = 'found' | 'wells' | 'level' | 'sales' | 'areas' | 'build' | 'games' | 'earned' | 'levels' | 'repairs';
+export type Goal = 'found' | 'wells' | 'level' | 'sales' | 'areas' | 'build' | 'earned' | 'levels' | 'repairs';
 export interface Contract { k: Goal; need: number; b?: BuildId; n: number }
 export interface Land {
   i: number; plots: Plot[]; areas: number; b: Partial<Record<BuildId, number>>; stock: Record<Good, number>; plant: { fuel: number; lng: number };
@@ -43,7 +43,7 @@ export interface Land {
 export const AREAS = 6, PER = 4, FINISH = 12;
 const blank = (): Plot => ({ s: 0, p: 'oil', size: 1, lv: 0, ready: 0 });
 /** The first contracts of every country lead through all it has to offer. */
-const FIRST: Omit<Contract, 'n'>[] = [{ k: 'found', need: 1 }, { k: 'wells', need: 1 }, { k: 'sales', need: 2 }, { k: 'level', need: 3 }, { k: 'build', b: 'homes', need: 1 }, { k: 'wells', need: 3 }, { k: 'areas', need: 2 }, { k: 'build', b: 'refinery', need: 1 }, { k: 'sales', need: 18 }, { k: 'level', need: 5 }, { k: 'wells', need: 6 }, { k: 'build', b: 'airport', need: 1 }];
+const FIRST: Omit<Contract, 'n'>[] = [{ k: 'found', need: 1 }, { k: 'wells', need: 1 }, { k: 'sales', need: 2 }, { k: 'level', need: 3 }, { k: 'build', b: 'homes', need: 1 }, { k: 'wells', need: 3 }, { k: 'areas', need: 2 }, { k: 'build', b: 'refinery', need: 1 }, { k: 'sales', need: 45 }, { k: 'level', need: 8 }, { k: 'wells', need: 8 }, { k: 'build', b: 'airport', need: 1 }];
 export function makeLand(i: number, now = Date.now()): Land {
   const l: Land = { i, plots: Array.from({ length: AREAS * PER }, blank), areas: 1, b: {}, stock: { oil: 0, gas: 0, fuel: 0, lng: 0 }, plant: { fuel: 0, lng: 0 }, order: {}, count: { sales: 0, games: 0, earned: 0, repairs: 0 }, open: [], next: 0, won: 0, seen: now, owed: 0 };
   while (l.open.length < 3) l.open.push(contract(l)); return l;
@@ -53,14 +53,14 @@ export const wells = (l: Land) => l.plots.filter((p) => p.s === 2), best = (l: L
 const total = (l: Land) => l.plots.reduce((a, p) => a + p.lv, 0);
 export function contract(l: Land): Contract {
   const n = l.next++; if (n < FIRST.length) return { ...FIRST[n], n };
-  const r = rng(l.i * 131 + n * 17), ks: Goal[] = ['sales', 'levels', 'games', 'earned', 'build', 'repairs']; if (l.areas < AREAS) ks.push('areas'); let k = ks[(n + Math.floor(r() * 2)) % ks.length];
+  const r = rng(l.i * 131 + n * 17), ks: Goal[] = ['sales', 'levels', 'earned', 'build', 'repairs']; if (l.areas < AREAS) ks.push('areas'); let k = ks[(n + Math.floor(r() * 2)) % ks.length];
   if (l.open.some((o) => o.k === k)) k = ks.find((x) => !l.open.some((o) => o.k === x))!;
   if (k === 'build') { const can = BUILD_IDS.filter((b) => canBuild(l, b)), b = can[Math.floor(r() * can.length)]; return { k, b, need: lv(l, b) + 1, n }; }
-  const more = Math.floor((n - 12) / 6); return { k, n, need: { sales: l.count.sales + 12 + more * 2, levels: total(l) + 3, games: l.count.games + 2, earned: Math.round(l.count.earned + 5000 * scale(l.i) * (1 + more * 0.3)), repairs: l.count.repairs + 2, areas: l.areas + 1 }[k as 'sales'] };
+  const more = Math.floor((n - 12) / 6); return { k, n, need: { sales: l.count.sales + 25 + more * 3, levels: total(l) + 5, earned: Math.round(l.count.earned + 15000 * scale(l.i) * (1 + more * 0.3)), repairs: l.count.repairs + 2, areas: l.areas + 1 }[k as 'sales'] };
 }
-export const progress = (l: Land, c: Contract) => Math.min(c.need, { found: l.plots.filter((p) => p.s === 1 || p.s === 2).length, wells: wells(l).length, level: best(l), sales: l.count.sales, areas: l.areas, build: c.b ? lv(l, c.b) : 0, games: l.count.games, earned: l.count.earned, levels: total(l), repairs: l.count.repairs }[c.k]);
-export const says = (c: Contract) => ({ found: 'Find oil or gas', wells: `Have ${c.need} producing ${c.need === 1 ? 'well' : 'wells'}`, level: `Upgrade a well to level ${c.need}`, sales: `Sell to ${c.need} clients`, areas: `Open ${c.need} areas`, build: c.b ? (c.need > 1 ? `${BUILDS[c.b].name} level ${c.need}` : `Build: ${BUILDS[c.b].name}`) : '', games: `Win ${c.need} games here`, earned: 'Earn money here', levels: `Reach ${c.need} well levels in total`, repairs: `Repair ${c.need} breakdowns` })[c.k];
-export const prize = (l: Land, c: Contract) => ({ coins: round(700 * scale(l.i) * (1 + Math.min(20, c.n) * 0.12)), stars: 2 });
+export const progress = (l: Land, c: Contract) => Math.min(c.need, { found: l.plots.filter((p) => p.s === 1 || p.s === 2).length, wells: wells(l).length, level: best(l), sales: l.count.sales, areas: l.areas, build: c.b ? lv(l, c.b) : 0, earned: l.count.earned, levels: total(l), repairs: l.count.repairs }[c.k]);
+export const says = (c: Contract) => ({ found: 'Find oil or gas', wells: `Have ${c.need} producing ${c.need === 1 ? 'well' : 'wells'}`, level: `Upgrade a well to level ${c.need}`, sales: `Sell to ${c.need} clients`, areas: `Open ${c.need} areas`, build: c.b ? (c.need > 1 ? `${BUILDS[c.b].name} level ${c.need}` : `Build: ${BUILDS[c.b].name}`) : '', earned: 'Earn money here', levels: `Reach ${c.need} well levels in total`, repairs: `Repair ${c.need} breakdowns` })[c.k];
+export const prize = (l: Land, c: Contract) => round(1000 * scale(l.i) * (1 + Math.min(20, c.n) * 0.12));
 export const finished = (l: Land) => l.won >= FINISH;
 /** Swaps a finished contract for a new one. */
 export function claim(l: Land, c: Contract) { const at = l.open.indexOf(c); if (at < 0 || progress(l, c) < c.need) return null; const p = prize(l, c); l.won++; l.open.splice(at, 1); l.open.push(contract(l)); return p; }
@@ -69,11 +69,13 @@ export function claim(l: Land, c: Contract) { const at = l.open.indexOf(c); if (
 export const canBuild = (l: Land, b: BuildId) => BUILDS[b].after <= l.won && lv(l, b) < BUILDS[b].max && (b !== 'refinery' || makes(l, 'oil')) && (b !== 'lng' || makes(l, 'gas'));
 const round = (n: number) => { const p = 10 ** Math.max(1, Math.floor(Math.log10(Math.max(10, n))) - 1); return Math.round(n / p) * p; };
 export const costs = {
-  explore: (l: Land) => round(400 * scale(l.i)), drill: (l: Land) => round((900 + 260 * wells(l).length) * scale(l.i)), upgrade: (l: Land, p: Plot) => round(500 * 1.42 ** (p.lv - 1) * scale(l.i)), restore: (l: Land) => round(200 * scale(l.i)),
-  area: (l: Land) => ({ coins: round(3200 * 1.7 ** (l.areas - 1) * scale(l.i)), stars: 2 + l.areas * 2 }), build: (l: Land, b: BuildId) => ({ coins: round(BUILDS[b].cost * 1.6 ** lv(l, b) * scale(l.i)), stars: 1 + Math.min(4, Math.floor(lv(l, b) / 2)) }),
+  explore: (l: Land) => round(400 * scale(l.i)), drill: (l: Land) => round((1000 + 600 * wells(l).length) * scale(l.i)), upgrade: (l: Land, p: Plot) => round(550 * 1.48 ** (p.lv - 1) * scale(l.i)), restore: (l: Land) => round(200 * scale(l.i)),
+  area: (l: Land) => round(5000 * 1.9 ** (l.areas - 1) * scale(l.i)), build: (l: Land, b: BuildId) => round(BUILDS[b].cost * 1.2 * 1.65 ** lv(l, b) * scale(l.i)), repair: (l: Land) => round(150 * scale(l.i)),
 };
 const PRICE: Record<Good, number> = { oil: 2.2, gas: 2.5, fuel: 5.5, lng: 7 };
-export const payFactor = (l: Land) => country(l.i).pay * (1 + 0.03 * lv(l, 'park') + 0.05 * lv(l, 'hotel') + 0.04 * lv(l, 'airport'));
+/** Set by the player's own country: every project there makes clients pay a little more. */
+export const goodName = { bonus: 1 };
+export const payFactor = (l: Land) => goodName.bonus * country(l.i).pay * (1 + 0.03 * lv(l, 'park') + 0.05 * lv(l, 'hotel') + 0.04 * lv(l, 'airport'));
 export const expFactor = (l: Land) => 1 + 0.1 * lv(l, 'school') + 0.15 * lv(l, 'stadium');
 export const flowRate = (l: Land, p: Plot) => (p.s === 2 && !p.broken ? 1.4 * p.size * 1.2 ** (p.lv - 1) * (1 + 0.06 * lv(l, 'homes') + 0.05 * lv(l, 'funfair')) : 0);
 export const pileCap = (l: Land, p: Plot) => Math.round(Math.max(20, flowRate(l, { ...p, broken: false }) * 45));
@@ -110,11 +112,12 @@ export const royalty = (l: Land) => (finished(l) ? 40 * scale(l.i) * (1 + l.won 
 export function collect(l: Land, k: number) { const p = l.plots[k], n = Math.floor(Math.min(p.ready, store(l) - l.stock[p.p])); if (n < 1) return 0; p.ready -= n; l.stock[p.p] += n; return n; }
 export function collectPlant(l: Land, g: 'fuel' | 'lng') { const n = Math.floor(Math.min(l.plant[g], store(l) - l.stock[g])); if (n < 1) return 0; l.plant[g] -= n; l.stock[g] += n; return n; }
 export function sell(l: Land, g: Good) { const o = l.order[g]; if (!o || l.stock[g] < o.need) return 0; const pay = worth(l, g); l.stock[g] -= o.need; l.count.sales++; l.count.earned += pay; delete l.order[g]; newOrder(l, g); return pay; }
-export const chance = (stars: number) => [0, 0.5, 0.7, 0.85][Math.min(3, stars)];
-/** The answer of an exploration well. More stars in the study mean a better chance. The first one always finds something, and so does the third try after two dry ones. */
-export function explore(l: Land, k: number, stars: number) {
+/** How often a test well finds something. */
+export const CHANCE = 0.7;
+/** The answer of an exploration well. The first one always finds something, and so does the third try after two dry ones. */
+export function explore(l: Land, k: number) {
   const r = rng(l.i * 97 + k * 31 + 7), a = Math.floor(k / PER) * PER, same = l.plots.slice(a, a + PER), dry = same.filter((p) => p.s > 2).length, p = l.plots[k];
-  const first = l.plots.every((q) => q.s === 0), hit = r() < chance(stars) || first || dry >= 2; p.size = 0.8 + Math.round(r() * 7) / 10; p.p = r() < country(l.i).oil ? 'oil' : 'gas'; if (!l.plots.some((q) => q.s && q.s < 3 && q.p !== p.p) && l.plots.filter((q) => q.s === 1 || q.s === 2).length > 1) p.p = p.p === 'oil' ? 'gas' : 'oil'; p.s = hit ? 1 : 3; return hit;
+  const first = l.plots.every((q) => q.s === 0), hit = r() < CHANCE || first || dry >= 2; p.size = 0.8 + Math.round(r() * 7) / 10; p.p = r() < country(l.i).oil ? 'oil' : 'gas'; if (!l.plots.some((q) => q.s && q.s < 3 && q.p !== p.p) && l.plots.filter((q) => q.s === 1 || q.s === 2).length > 1) p.p = p.p === 'oil' ? 'gas' : 'oil'; p.s = hit ? 1 : 3; return hit;
 }
 export const drill = (l: Land, k: number) => { const p = l.plots[k]; p.s = 2; p.lv = 1; p.ready = pileCap(l, p); };
 /** Seconds between breakdowns. */
@@ -126,6 +129,8 @@ export const xpFor = (level: number) => 60 * level * (level - 1);
 export const levelOf = (xp: number) => Math.floor((1 + Math.sqrt(1 + xp / 15)) / 2 + 1e-9);
 const RANKS = ['Trainee', 'Junior engineer', 'Engineer', 'Senior engineer', 'Team leader', 'Field manager', 'Operations manager', 'Country manager', 'Regional director', 'Vice president', 'President', 'Legend'];
 export const rank = (level: number) => RANKS[Math.min(RANKS.length - 1, Math.floor((level - 1) / 4))];
-export const levelGift = (level: number) => ({ coins: 250 * level, stars: 2 });
+export const levelGift = (level: number) => 400 * level;
 /** 1234567 becomes 1.23M. */
 export const short = (n: number) => { if (n < 100000) return Math.floor(n).toLocaleString('en-US'); const u = ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc'], e = Math.min(u.length - 1, Math.floor(Math.log10(n) / 3)); return `${+(n / 1000 ** e).toPrecision(3)}${u[e]}`; };
+/** Two digits are enough for an amount that changes all the time. Rounded up. */
+export const about = (n: number) => { const p = 10 ** Math.max(1, Math.floor(Math.log10(Math.max(10, n))) - 1); return Math.ceil(n / p) * p; };

@@ -19,7 +19,7 @@ const { chromium } = require('playwright'), [mode, dir, land] = process.argv.sli
     for (const k of [0, 1, 2]) { await J((k) => __game.build.trip.act('store', k === 1 ? 'gas' : 'oil'), k); await p.waitForTimeout(1500); await pin('up:' + k); await p.waitForSelector('#modal .card'); if (!k) await shot('sheet'); await p.tap('#modal .go'); await p.waitForTimeout(250); await p.tap('#modal .x'); await p.waitForTimeout(100); }
     await J(() => { const l = __game.build.trip.land; l.b.refinery = 2; l.b.crew = 6; __game.build.trip.resume(); }); await watch('from above', 60, 4); await p.waitForTimeout(2500); await shot('selling');
     await J(() => { __game.build.trip.land.plots[0].broken = true; }); await J(() => { for (let t = 0; t < 11; t += 0.05) __game.build.tick(t, 0.05); }); if (await J(() => __game.build.trip.land.plots[0].broken)) fail('crew does not repair');
-    await p.tap('#land [data-do=games]'); await p.waitForTimeout(200); await p.tap('.room [data-v="1"]'); await watch('during a mini-game', 60, 4); await p.tap('#g-exit');
+    await p.tap('#land [data-do=world]'); await p.waitForTimeout(300); await p.tap('#modal [data-v="998"]'); await p.waitForTimeout(300); await p.tap('.room [data-v="1"]'); await watch('during a mini-game', 60, 4); await p.tap('#g-exit');
   }
   await shot('end'); console.log(mode, land ?? '', 'OK', 'errors:', errors.join(' | ') || 'none'); await b.close();
 })().catch(async (e) => { await global.last?.().catch(() => 0); console.log(mode, 'FAILED', e.message.split('\n')[0]); process.exit(1); });

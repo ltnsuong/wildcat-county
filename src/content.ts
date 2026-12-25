@@ -10,7 +10,7 @@ export interface Quiz { who: Who; ask: string; picture?: 'rocks' | 'seismic' | '
 /** Someone to hire. `perk` is explained in PERKS. */
 export interface Hire { role: string; people: { name: string; perk: Perk }[] }
 export type Perk = 'study' | 'moves' | 'steady' | 'cheap' | 'output' | 'sales' | 'yield' | 'brand';
-export const PERKS: Record<Perk, string> = { study: '+1 star in every exploration game', moves: '+3 moves in every star puzzle', steady: '+1 star in every drilling game', cheap: 'New wells cost 25% less', output: 'All fields produce 25% more', sales: 'Every client pays 15% more', yield: 'The refinery makes 40% more', brand: 'Fuel sells for 25% more' };
+export const PERKS: Record<Perk, string> = { study: 'Exploration steps cost 25% less', moves: 'Every step costs 10% less', steady: 'All fields produce 10% more', cheap: 'New wells cost 25% less', output: 'All fields produce 25% more', sales: 'Every client pays 15% more', yield: 'The refinery makes 40% more', brand: 'Fuel sells for 25% more' };
 export interface Task {
   /** A small game that belongs to this step. */
   game?: GameId; hire?: Hire;
@@ -193,5 +193,5 @@ export const PRODUCTS: Record<Product, { from: string; who: Who; label: string; 
 export const INTRO: Line[] = [
   { who: 'marta', text: 'Hello! I am Marta. My refinery needs crude oil, and I pay well. Can you find some for me?' },
   { who: 'priya', text: 'Your first order! There may be oil under this green valley north of camp. We have to find it, drill it and bring it up, step by step.' },
-  { who: 'priya', text: 'Each step costs stars. You win them with puzzles, with the special games of each step, and with field jobs. Shall we try a puzzle?' },
+  { who: 'priya', text: 'Each step costs money. The bank lends us $4,000 to begin with. If we ever run short, you can win a quick game to pay for the next step.' },
 ];

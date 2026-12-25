@@ -1,11 +1,10 @@
 /** The green valley: story, stars, clients and puzzles. It uses the county's own player, money and jobs. */
 import { CHAPTERS, INTRO, PEOPLE, PERKS, PRODUCTS, TASKS, type Line, type Perk, type Product, type Task, type Who } from './content';
 import { play, sound, wake } from './chime';
-import { GAMES } from './games';
-import { PICTURES } from './pictures';
 import { COIN, PIECE_DEFS, portrait, STAR } from './portrait';
 import { makeJourney, type JourneySave } from './journey';
 import { openPuzzle } from './puzzle';
+import { about } from './land';
 import { makeTown } from './town';
 import { buildVale, SOURCES, type Done, type Source } from './vale';
 import { VALE } from './valeland';
@@ -23,16 +22,19 @@ const $ = <E extends HTMLElement>(q: string) => document.querySelector<E>(q)!, w
 const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`, KINDS = Object.keys(PRODUCTS) as Product[];
 
 const UPGRADE: Record<Product, number> = { oil: 1200, gas: 1500, condensate: 900, fuel: 1800, lng: 3000 };
+const EXPLORE = ['landshots', 'seashots', 'logs', 'model', 'seamodel'];
 export function makeBuild(h: Host) {
   const g = h.save.vale; g.stock = { ...freshVale().stock, ...g.stock }; const ready = (g.ready ??= {});
+  if (g.stars > 0) { h.save.money += g.stars * 150; g.stars = 0; } // stars were a second currency in older versions
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, vale = buildVale(h.world);
   document.body.insertAdjacentHTML('afterbegin', PIECE_DEFS); document.querySelectorAll('#vale [data-ico]').forEach((e) => { e.innerHTML = (e as HTMLElement).dataset.ico === 'star' ? STAR : COIN; });
-  let away = 0, talking = false, playing = false, view: { x: number; z: number; d: number } | null = null, told: Partial<Record<Product, boolean>> = {}, gaming = false, acc = 0;
+  let away = 0, talking = false, view: { x: number; z: number; d: number } | null = null, told: Partial<Record<Product, boolean>> = {}, acc = 0;
   const next = () => TASKS.find((t) => !(t.id in g.done)), makes = (p: Product) => PRODUCTS[p].from in g.done, perk = (p: Perk) => TASKS.some((t) => t.hire && t.id in g.done && t.hire.people[g.done[t.id]]?.perk === p),
-    cost = (t: Task) => Math.round(((t.coins ?? 0) * (perk('cheap') && t.game === 'deepcasing' ? 0.75 : 1)) / 10) * 10, can = (t: Task) => g.stars >= t.stars && h.save.money >= cost(t), stand = (t: Task) => ({ x: VALE.x + (t.stand?.x ?? t.at.x + 3), z: VALE.z + (t.stand?.z ?? t.at.z + 11) });
+    /** Every step costs money. Bigger steps (`stars`) cost more. */
+    cost = (t: Task) => Math.round((((t.coins ?? 0) + 120 * t.stars) * (perk('cheap') && t.game?.endsWith('casing') ? 0.75 : 1) * (perk('study') && EXPLORE.includes(t.game ?? '') ? 0.75 : 1) * (perk('moves') ? 0.9 : 1)) / 10) * 10, can = (t: Task) => h.save.money >= cost(t), stand = (t: Task) => ({ x: VALE.x + (t.stand?.x ?? t.at.x + 3), z: VALE.z + (t.stand?.z ?? t.at.z + 11) });
   /** Every product can be upgraded without end. From level 2 on, it fills the tanks and sells by itself. */
   const ups = (g.up ??= {}), up = (p: Product) => ups[p] ?? 1, auto = (p: Product) => makes(p) && up(p) > 1, grow = (p: Product) => 1.2 ** (up(p) - 1), cap = (o: Source) => Math.round(o.cap * grow(o.p)), room = (p: Product) => Math.round(PRODUCTS[p].store * grow(p)), upCost = (p: Product) => Math.round((UPGRADE[p] * 1.7 ** (up(p) - 1)) / 100) * 100;
-  const pace = (p: Product) => PRODUCTS[p].perSecond * grow(p) * (perk('output') ? 1.25 : 1) * (p === 'fuel' && perk('yield') ? 1.4 : 1);
+  const pace = (p: Product) => PRODUCTS[p].perSecond * grow(p) * (perk('output') ? 1.25 : 1) * (perk('steady') ? 1.1 : 1) * (p === 'fuel' && perk('yield') ? 1.4 : 1);
   const worth = (p: Product, need: number) => Math.round((need * PRODUCTS[p].price * (perk('sales') ? 1.15 : 1) * (p === 'fuel' && perk('brand') ? 1.25 : 1)) / 10) * 10, full = (p: Product) => makes(p) && !!g.order[p] && g.stock[p] >= g.order[p]!.need;
   const newOrder = (p: Product) => { const q = PRODUCTS[p]; g.order[p] = { need: Math.max(10, Math.round((auto(p) ? pace(p) * (16 + Math.random() * 14) : q.min + Math.random() * (q.max - q.min)) / 10) * 10), ask: Math.floor(Math.random() * q.asks.length) }; told[p] = false; };
   /** Every source fills its own pile. The refinery only takes crude oil that is not promised to a client. */
@@ -49,17 +51,17 @@ export function makeBuild(h: Host) {
   /** Upgraded products need no taps. In the view from above a client has to be there; elsewhere sales go on in the background. */
   const automatic = () => { for (const o of SOURCES) if (auto(o.p) && (ready[o.id] ?? 0) >= cap(o) * 0.35) { if (town.on) town.bring(o); else collect(o); } for (const p of KINDS) if (auto(p) && full(p)) { if (town.on) town.serve(p); else if (now - (sold[p] ?? -99) > 12) { sold[p] = now; sell(p); } } };
   const town = makeTown({
-    stars: () => g.stars, coins: () => h.save.money, level: () => g.level, task: next, cost, stock: (p) => g.stock[p], ready: (o) => (makes(o.p) ? ready[o.id] ?? 0 : 0), clients: wants, collect, calm, cap, auto, up, upCost, upgrade: (p) => void upgrade(p), screen: h.screen,
-    short: (t) => { const a = [g.stars < t.stars ? `${t.stars - g.stars} more ${t.stars - g.stars === 1 ? 'star' : 'stars'}` : '', h.save.money < cost(t) ? `${money(cost(t) - h.save.money)} more` : ''].filter(Boolean); return a.length ? `You need ${a.join(' and ')}` : ''; },
+    coins: () => h.save.money, open: () => trip.open, task: next, cost, stock: (p) => g.stock[p], ready: (o) => (makes(o.p) ? ready[o.id] ?? 0 : 0), clients: wants, collect, calm, cap, auto, up, upCost, upgrade: (p) => void upgrade(p), screen: h.screen,
+    short: (t) => (can(t) ? '' : `You need ${money(about(cost(t) - h.save.money))} more.`),
     deal: (p) => { const o = g.order[p]; return makes(p) && o ? { need: o.need, have: Math.min(o.need, Math.floor(g.stock[p])), pay: worth(p, o.need), ask: PRODUCTS[p].asks[o.ask] } : null; },
     sell: (p) => sell(p),
     badge: () => trip.badge(), rank: () => trip.rank(),
-    act(what) { if (what === 'world') void trip.world(); else if (what === 'games') void trip.room(); else if (what === 'leave') enter(false); else if (what === 'steps') void steps(); else if (what === 'puzzle') void puzzle(); else { const t = next(); if (t) void doTask(t); } },
+    act(what) { if (what === 'world') void trip.world(); else if (what === 'home') trip.goNation(); else if (what === 'pay') void payByGame(); else if (what === 'leave') enter(false); else if (what === 'steps') void steps(); else { const t = next(); if (t) void doTask(t); } },
   }, vale);
-  const trip = makeJourney({ save: h.save, store: h.store, calm, screen: h.screen, toast: (t) => { if (!inTown) h.toast(t); }, home: (on) => { if (on && !inTown) town.home(); enter(on); }, leave: () => enter(false),
+  const trip = makeJourney({ save: h.save, store: h.store, calm, screen: h.screen, toast: (t) => { if (inTown) town.tip(t); else h.toast(t); }, home: (on) => { if (on && !inTown) town.home(); enter(on); }, leave: () => enter(false),
     async card(html) { const e = $('#modal'); e.innerHTML = html; e.hidden = false; const r = await press('#modal'); e.hidden = true; return r; },
-    async puzzle() { h.store(); const r = await openPuzzle(g.level, purse(), calm); if (r) { g.stars += r.stars; h.save.money += r.coins; g.level++; h.store(); } return r?.stars ?? 0; } });
-  const purse = () => ({ coins: () => h.save.money, pay: (n: number) => { h.save.money -= n; h.store(); }, extra: perk('moves') ? 3 : 0 });
+    async puzzle() { h.store(); const r = await openPuzzle(g.level, purse(), calm); if (r) { h.save.money += r.coins + 50 * r.stars; g.level++; h.store(); } return r?.stars ?? 0; } });
+  const purse = () => ({ coins: () => h.save.money, pay: (n: number) => { h.save.money -= n; h.store(); }, extra: 0 });
   let inTown = false; const enter = (on: boolean) => { inTown = on; if (on) { h.stop(); vale.clients(wants()); } town.show(on); };
   const look = (x: number, z: number, d = 58) => { view = { x: VALE.x + x, z: VALE.z + z, d }; };
 
@@ -72,26 +74,21 @@ export function makeBuild(h: Host) {
   async function doTask(t: Task) {
     if (!can(t) || talking || t.id in g.done) return;
     const w = h.where(); const to = stand(t); if (Math.hypot(w.x - to.x, w.z - to.z) > 26) { const no = h.bring(to.x, to.z); if (no) { if (inTown) town.tip(no); else h.toast(no); return; } }
-    story(true); look(t.at.x, t.at.z + 3, t.d); await wait(calm ? 50 : 700); await say(t.before); let won = 0;
-    if (t.game) { gaming = true; won = await GAMES[t.game](); gaming = false; if (!won) { story(false); if (inTown) town.tip('You can try this step again at any time.'); else h.toast('You can try this step again at any time.'); return; } if (perk('study') && t.chapter !== 3 && ['landshots', 'seashots', 'logs', 'model', 'seamodel'].includes(t.game)) won++; if (perk('steady') && t.game.endsWith('casing')) won++; }
-    if (t.quiz) { const q = t.quiz; let tried: number[] = [], note = '';
-      for (;;) { speech(q.who, q.ask, `${note}${q.picture ? `<div class="pic">${PICTURES[q.picture]()}</div>` : ''}<div class="opts">${q.options.map((o, i) => `<button class="opt" data-v="${i}" ${tried.includes(i) ? 'disabled' : ''}>${o.label}</button>`).join('')}</div>`); $('#talk .bubble').scrollTop = 0; const i = await press('#talk'), o = q.options[i]; if (o.ok) { play.build(); await say([{ who: q.who, text: o.why }]); break; } play.no(); tried = [...tried, i]; note = `<p class="why"><b>${o.label}?</b> ${o.why}</p>`; } }
+    story(true); look(t.at.x, t.at.z + 3, t.d); await wait(calm ? 50 : 700); await say(t.before);
     let pick = 0; if (t.hire) { speech(t.before[0].who, `Choose your ${t.hire.role}.`, `<div class="opts">${t.hire.people.map((q, i) => `<button class="opt" data-v="${i}"><b>${q.name}</b><br>${PERKS[q.perk]}</button>`).join('')}</div>`); pick = await press('#talk'); $('#talk').hidden = true; }
     if (t.styles) { vale.sync({ ...g.done, [t.id]: 0 }, t.id); play.build(); for (;;) { const e = $('#styles'); e.innerHTML = `<p>Choose a look</p><div class="opts">${t.styles.map((s, i) => `<button class="style" data-v="${i}" aria-pressed="${i === pick}"><i style="background:${s.color}"></i>${s.name}</button>`).join('')}</div><button class="go" data-v="9">Build it</button>`; e.hidden = false; const i = await press('#styles'); if (i === 9) break; pick = i; vale.sync({ ...g.done, [t.id]: i }); } $('#styles').hidden = true; }
-    h.save.money -= cost(t); g.stars += won - t.stars; trip.gain(45); g.done[t.id] = pick; for (const p of KINDS) if (PRODUCTS[p].from === t.id) { for (const o of SOURCES) if (o.p === p) ready[o.id] = o.cap; g.order[p] = { need: PRODUCTS[p].first, ask: 0 }; told[p] = true; } h.store(); vale.sync(g.done, t.styles ? undefined : t.id); play.build(); await wait(calm ? 100 : 1100); await say(t.after);
-    await card(`<h2>${t.title}</h2>${won ? `<p class="reward">You won ${won} ${STAR}</p>` : ''}<p class="tag">In real life</p><p>${t.lesson}</p>`, 'Good to know'); const n = next();
+    h.save.money -= cost(t); trip.gain(45); g.done[t.id] = pick; for (const p of KINDS) if (PRODUCTS[p].from === t.id) { for (const o of SOURCES) if (o.p === p) ready[o.id] = o.cap; g.order[p] = { need: PRODUCTS[p].first, ask: 0 }; told[p] = true; } h.store(); vale.sync(g.done, t.styles ? undefined : t.id); play.build(); await wait(calm ? 100 : 1100); await say(t.after);
+    const answer = t.quiz?.options.find((o) => o.ok); await card(`<h2>${t.title}</h2>${answer ? `<p class="tag">${t.quiz!.ask}</p><p><b>${answer.label}.</b> ${answer.why.replace(/^Yes! /, '')}</p>` : ''}<p class="tag">In real life</p><p>${t.lesson}</p>`, 'Good to know'); const n = next();
     if (!n || n.chapter !== t.chapter) { play.win(); const c = CHAPTERS[t.chapter], q = n && CHAPTERS[n.chapter]; look(5, -4, 118); await card(`<p class="tag">Chapter ${t.chapter + 1} complete</p><h2>${c.name}</h2><p class="bigstars">${`<span class="on">${STAR}</span>`.repeat(3)}</p><p>${n ? 'A new client is waiting.' : 'You built it all, from the first licence to the last flower, on land and at sea. Now the world is waiting. Tap World and build your next country.'}</p>`, n ? 'Go on' : 'Enjoy the valley'); if (q) await say([{ who: q.who, text: q.text }]); else await wait(calm ? 50 : 1800); }
     story(false);
   }
-  async function puzzle() {
-    if (talking || playing) return; playing = true; h.stop(); town.show(false); document.body.classList.add('story'); h.store(); const r = await openPuzzle(g.level, purse(), calm); playing = false; document.body.classList.remove('story');
-    if (r) { g.stars += r.stars; h.save.money += r.coins; g.level++; trip.gain(12 * r.stars); h.store(); } void open();
-  }
+  /** When the money is short, one won game pays for the next step. */
+  async function payByGame() { const t = next(); if (!t || talking || (!can(t) && !(await trip.earn(cost(t) - h.save.money)))) return; await doTask(t); }
   const wish = (c: number) => { const q = CHAPTERS[c]; return `<div class="wish"><div class="face">${portrait(q.who)}</div><p><b>${PEOPLE[q.who].name}, ${PEOPLE[q.who].role}</b><br>${q.text}</p></div>`; };
   /** The valley from above. The first time, the story explains it. */
   async function open(): Promise<void> {
-    if (talking || playing || !$('#modal').hidden) return; wake(); h.stop(); if (trip.on) return; if (!inTown) town.home();
-    if (!g.intro) { story(true); look(-10, 2, 92); await wait(calm ? 50 : 500); await say(INTRO); g.intro = true; h.store(); story(false); return puzzle(); }
+    if (talking || !$('#modal').hidden) return; wake(); h.stop(); if (trip.on) return; if (!inTown) town.home();
+    if (!g.intro) { story(true); look(-10, 2, 92); await wait(calm ? 50 : 500); await say(INTRO); g.intro = true; h.save.money += 4000; h.store(); inTown = true; story(false); return; }
     enter(true); if (away) { town.tip(`While you were away, your valley earned ${money(away)}.`, 6000); away = 0; }
   }
   /** The list of all steps, with what each one teaches. */
@@ -112,9 +109,9 @@ export function makeBuild(h: Host) {
     resume() { wake(); h.stop(); if (!trip.resume()) void open(); }, trip,
     get started() { return g.intro; },
     start() { const t = next(); if (t) void doTask(t); },
-    /** Field jobs earn stars for the valley too. */
-    reward(n: number) { g.stars += n; trip.gain(20 * n); },
-    get on() { return talking || playing || inTown || trip.on || trip.busy || !$('#modal').hidden; }, get puzzle() { return playing || gaming || trip.playing; }, get view() { return trip.on ? trip.view : view ?? (inTown ? town.view : null); }, get town() { return town.on || trip.on; }, get abroad() { return trip.on ? trip.scene : null; }, draw(dt: number) { if (trip.on) trip.draw(dt); else { if (!talking && $('#modal').hidden) trip.party(); town.draw(dt); } }, get call() { const t = next(); return !g.intro || (!!t && can(t)) || KINDS.some((p) => full(p) && !auto(p)) || SOURCES.some((o) => makes(o.p) && !auto(o.p) && (ready[o.id] ?? 0) >= cap(o)); },
+    /** Field jobs also give experience. */
+    reward(n: number) { trip.gain(20 * n); },
+    get on() { return talking || inTown || trip.on || trip.busy || !$('#modal').hidden; }, get puzzle() { return trip.playing; }, get view() { return trip.on ? trip.view : view ?? (inTown ? town.view : null); }, get town() { return town.on || trip.on; }, get abroad() { return trip.on ? trip.scene : null; }, draw(dt: number) { if (trip.on) trip.draw(dt); else { if (!talking && $('#modal').hidden) trip.party(); town.draw(dt); } }, get call() { const t = next(); return !g.intro || (!!t && can(t)) || KINDS.some((p) => full(p) && !auto(p)) || SOURCES.some((o) => makes(o.p) && !auto(o.p) && (ready[o.id] ?? 0) >= cap(o)); },
     tick(t: number, dt: number) {
       sound.on = !h.save.muted; produce(dt); g.seen = Date.now(); if ((now += dt) > scan) { scan = now + 0.4; automatic(); } if (trip.on) { trip.tick(t, dt); return; } const w = h.where(); if (view || Math.hypot(w.x - VALE.x, w.z - VALE.z) < 560) vale.tick(t, dt, calm, h.blocks);
       if ((acc += dt) > 0.5) { acc = 0; for (const p of KINDS) if (full(p) && !told[p] && !auto(p)) { told[p] = true; if (!talking && !inTown) h.toast(`Your ${PRODUCTS[p].label} order is ready. Tap Valley to sell it.`, PEOPLE[PRODUCTS[p].who].name); } }
