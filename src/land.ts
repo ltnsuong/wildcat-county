@@ -55,7 +55,7 @@ export function contract(l: Land): Contract {
   const n = l.next++; if (n < FIRST.length) return { ...FIRST[n], n };
   const r = rng(l.i * 131 + n * 17), ks: Goal[] = ['sales', 'levels', 'games', 'earned', 'build', 'repairs']; if (l.areas < AREAS) ks.push('areas'); let k = ks[(n + Math.floor(r() * 2)) % ks.length];
   if (l.open.some((o) => o.k === k)) k = ks.find((x) => !l.open.some((o) => o.k === x))!;
-  if (k === 'build') { const can = BUILD_IDS.filter((b) => BUILDS[b].after <= l.won && lv(l, b) < BUILDS[b].max), b = can[Math.floor(r() * can.length)]; return { k, b, need: lv(l, b) + 1, n }; }
+  if (k === 'build') { const can = BUILD_IDS.filter((b) => canBuild(l, b)), b = can[Math.floor(r() * can.length)]; return { k, b, need: lv(l, b) + 1, n }; }
   const more = Math.floor((n - 12) / 6); return { k, n, need: { sales: l.count.sales + 12 + more * 2, levels: total(l) + 3, games: l.count.games + 2, earned: Math.round(l.count.earned + 5000 * scale(l.i) * (1 + more * 0.3)), repairs: l.count.repairs + 2, areas: l.areas + 1 }[k as 'sales'] };
 }
 export const progress = (l: Land, c: Contract) => Math.min(c.need, { found: l.plots.filter((p) => p.s === 1 || p.s === 2).length, wells: wells(l).length, level: best(l), sales: l.count.sales, areas: l.areas, build: c.b ? lv(l, c.b) : 0, games: l.count.games, earned: l.count.earned, levels: total(l), repairs: l.count.repairs }[c.k]);
@@ -65,6 +65,8 @@ export const finished = (l: Land) => l.won >= FINISH;
 /** Swaps a finished contract for a new one. */
 export function claim(l: Land, c: Contract) { const at = l.open.indexOf(c); if (at < 0 || progress(l, c) < c.need) return null; const p = prize(l, c); l.won++; l.open.splice(at, 1); l.open.push(contract(l)); return p; }
 
+/** Unlocked, not at its highest level, and with something to work on. */
+export const canBuild = (l: Land, b: BuildId) => BUILDS[b].after <= l.won && lv(l, b) < BUILDS[b].max && (b !== 'refinery' || makes(l, 'oil')) && (b !== 'lng' || makes(l, 'gas'));
 const round = (n: number) => { const p = 10 ** Math.max(1, Math.floor(Math.log10(Math.max(10, n))) - 1); return Math.round(n / p) * p; };
 export const costs = {
   explore: (l: Land) => round(400 * scale(l.i)), drill: (l: Land) => round((900 + 260 * wells(l).length) * scale(l.i)), upgrade: (l: Land, p: Plot) => round(500 * 1.42 ** (p.lv - 1) * scale(l.i)), restore: (l: Land) => round(200 * scale(l.i)),
