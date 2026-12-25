@@ -8,7 +8,8 @@ import { HOUSE, makeHomeland } from './homeland';
 import * as N from './nation';
 import { placeOf } from './places';
 import * as L from './land';
-import { ENDLESS, ENDLESS_IDS, type Endless } from './more';
+import type { Endless } from './levels';
+import { ENDLESS, ENDLESS_IDS } from './more';
 import { COIN, portrait, STAR } from './portrait';
 import { ARROW, GLOBE, icon, side } from './town';
 
@@ -28,7 +29,7 @@ const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)], $
 export function makeJourney(h: JourneyHost) {
   const v = h.save.vale, first = !h.save.world, w: JourneySave = (h.save.world ??= { xp: 0, level: 1, at: -1, lands: {}, lv: {}, n: 0, met: [] });
   if (first) { w.xp = 45 * Object.keys(v.done).length + 25 * (v.level - 1) + 60 * Object.keys(h.save.stars).length; w.level = L.levelOf(w.xp); }
-  const root = document.querySelector<HTMLElement>('#land')!, view = makeAbroad(); const nation = (w.nation ??= N.freshNation()); L.goodName.bonus = N.bonus(nation); let mend = 0, scan = 0, land: L.Land | null = null, busy = false, gaming = false, trouble = 0, helped = 0, barKey = '', saveIn = 5, clock = 0;
+  const root = document.querySelector<HTMLElement>('#land')!, view = makeAbroad(); const nation = N.settle((w.nation ??= N.freshNation())); L.goodName.bonus = N.bonus(nation); let mend = 0, scan = 0, land: L.Land | null = null, busy = false, gaming = false, trouble = 0, helped = 0, barKey = '', saveIn = 5, clock = 0;
   root.innerHTML = `<div class="pins"></div><header><button class="walk lv" data-do="level"></button><span class="chip" id="l-coins">${COIN}<b></b></span><b class="where"></b></header>${side([['world', GLOBE, 'World'], ['home', HOUSE, 'Home']])}<p class="b-tip" role="status"></p><footer><div class="stores"></div><div class="nowbar"></div></footer>`;
   const b = makeBoard(root, { screen: h.screen, calm: h.calm, origin: { x: 0, z: 0 }, dist: () => (innerWidth < innerHeight ? 60 : 50), clamp(g) { g.x = Math.min(52, Math.max(-52, g.x)); g.z = Math.min(56, Math.max(-46, g.z)); }, click: (k, id, from) => { if (!busy) act[k]?.(id, from); },
     ground(x, y) { if (busy || !land) return; const l = land, far = (p: { x: number; z: number }) => { const s = h.screen(p.x, 1.5, p.z); return s.ok ? Math.hypot(s.x - x, s.y - y) : 999; }, all: [number, () => void][] = l.plots.slice(0, l.areas * L.PER).map((_, k) => [far(plotAt(k)), () => void plotSheet(k)]); for (const id of Object.keys(l.b) as L.BuildId[]) all.push([far({ x: SITE[id][0], z: SITE[id][1] }), () => void buildSheet(id)]); const top = all.sort((p, q) => p[0] - q[0])[0]; if (top && top[0] < 46) top[1](); } });
@@ -42,7 +43,7 @@ export function makeJourney(h: JourneyHost) {
   const badge = () => `Lv ${w.level}`, rank = () => `${L.rank(w.level)}. ${L.short(L.xpFor(w.level + 1) - w.xp)} more experience to level ${w.level + 1}.`;
 
   // ---- games
-  async function playGame(k: Endless) { gaming = true; hide(true); const n = w.lv[k] ?? 1, s = await ENDLESS[k].play(n, ++w.n * 7 + n); gaming = false; if (s) { w.lv[k] = n + 1; gain(12 * s); if (land) land.count.games++; h.store(); } hide(false); return s; }
+  let played: Endless | '' = ''; async function playGame(k: Endless) { played = k; gaming = true; hide(true); const n = w.lv[k] ?? 1, s = await ENDLESS[k].play(n, ++w.n * 7 + n); gaming = false; if (s) { w.lv[k] = n + 1; gain(12 * s); if (land) land.count.games++; h.store(); } hide(false); return s; }
   const hide = (on: boolean) => { document.body.classList.toggle('story', on); if (nat.on) nat.hide(on); else if (land) b.show(!on); else h.home(!on); };
   const coinsFor = (k: Endless, s: number) => Math.round(((50 + 8 * Math.min(40, w.lv[k] ?? 1)) * s * L.scale(land?.i ?? (nat.on ? w.last ?? 0 : 0))) / 10) * 10;
   /** All games in one place, each with its own endless levels. */
@@ -54,7 +55,9 @@ export function makeJourney(h: JourneyHost) {
     }
   }
   async function win(k: Endless) { const s = await playGame(k); if (!s) return; const c = coinsFor(k, s); h.save.money += c; h.store(); play.coin(); say2(`You won ${$n(c)}.`); }
-  const say2 = (t: string) => { if (nat.on) nat.tip(t); else tip(t); }, game = () => [...ENDLESS_IDS].sort((x, y) => (w.lv[x] ?? 1) - (w.lv[y] ?? 1))[0];
+  const say2 = (t: string) => { if (nat.on) nat.tip(t); else tip(t); };
+  /** The least played games come first, in a mixed order, so that the same one never comes twice in a row. */
+  const game = () => { const low = Math.min(...ENDLESS_IDS.map((k) => w.lv[k] ?? 1)), all = ENDLESS_IDS.filter((k) => k !== played), l = all.filter((k) => (w.lv[k] ?? 1) <= low + 1), from = l.length ? l : all; return from[(w.n * 5 + low) % from.length]; };
   /** One won game pays for what is missing. */
   async function earn(missing: number) { const k = game(), s = await playGame(k); if (!s) { say2('No problem. The money also comes in by itself if you wait.'); return false; } const c = Math.max(coinsFor(k, s), Math.ceil(missing)); h.save.money += c; h.store(); play.coin(); return true; }
   const PUZ = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 6h16v16H6z" fill="#e8413a"/><path d="M26 6h16v16H26z" fill="#1f8fd0"/><path d="M6 26h16v16H6z" fill="#f0a01e"/><path d="M34 25l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" fill="#ffd23c" stroke="#c98200"/></svg>';

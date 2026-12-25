@@ -1,5 +1,4 @@
 /** Story, tasks, clients and prices. All names and field data are invented. */
-import type { GameId } from './games';
 export type Who = 'priya' | 'omar' | 'marta' | 'anton' | 'linh' | 'kaito' | 'rosa';
 export const PEOPLE: Record<Who, { name: string; role: string }> = {
   priya: { name: 'Priya', role: 'geologist' }, omar: { name: 'Omar', role: 'operator' }, marta: { name: 'Marta', role: 'refinery buyer' }, anton: { name: 'Anton', role: 'mayor' }, linh: { name: 'Linh', role: 'airline manager' }, kaito: { name: 'Kaito', role: 'ship captain' }, rosa: { name: 'Rosa', role: 'paint maker' },
@@ -13,7 +12,7 @@ export type Perk = 'study' | 'moves' | 'steady' | 'cheap' | 'output' | 'sales' |
 export const PERKS: Record<Perk, string> = { study: 'Exploration steps cost 25% less', moves: 'Every step costs 10% less', steady: 'All fields produce 10% more', cheap: 'New wells cost 25% less', output: 'All fields produce 25% more', sales: 'Every client pays 15% more', yield: 'The refinery makes 40% more', brand: 'Fuel sells for 25% more' };
 export interface Task {
   /** A small game that belongs to this step. */
-  game?: GameId; hire?: Hire;
+  /** What kind of work it is; some people make one kind cheaper. */ game?: string; hire?: Hire;
   /** Where the player stands, if not beside the site. */
   stand?: { x: number; z: number }; d?: number;
   id: string; chapter: number; title: string; stars: number; coins?: number; at: { x: number; z: number };

@@ -1,9 +1,13 @@
 /** Rules for the player's own country, which grows with the money earned abroad. It has no end. Pure, no drawing. */
 export type HomeId = 'homes' | 'shops' | 'school' | 'park' | 'hospital' | 'office' | 'funfair' | 'hotel' | 'stadium' | 'solar' | 'airport';
-export interface Lot { b: HomeId; lv: number }
+/** `at`: the block the player chose, `turn`: quarter turns. */
+export interface Lot { b: HomeId; lv: number; at?: Cell; turn?: number }
+export interface Cell { i: number; j: number }
+/** Something small that the player put on the map. */
+export interface Extra { k: ExtraId; x: number; z: number; turn: number }
 /** `trips`: how many contracts each country had finished when the player last came home. */
-export interface Nation { lots: Lot[]; done: number; spent: number; trips: Record<number, number> }
-export const freshNation = (): Nation => ({ lots: [], done: 0, spent: 0, trips: {} });
+export interface Nation { lots: Lot[]; done: number; spent: number; trips: Record<number, number>; extras: Extra[] }
+export const freshNation = (): Nation => ({ lots: [], done: 0, spent: 0, trips: {}, extras: [] });
 
 /** `people`: how many live or work there for each level. */
 export const HOMES: Record<HomeId, { name: string; why: string; price: number; people: number }> = {
@@ -25,7 +29,7 @@ const kind = (k: number): HomeId => FIRST[k] ?? LATER[(k - FIRST.length) % LATER
 
 /** The map is a grid of blocks around the ministry. Four blocks are kept free for the airport. */
 export const PITCH = { x: 20, z: 19 }, RINGS = 5, AIRPORT = { x: -PITCH.x / 2, z: 2 * PITCH.z };
-export const CELLS: { i: number; j: number }[] = [];
+export const CELLS: Cell[] = [];
 for (let r = 1; r <= RINGS; r++) {
   const ring: { i: number; j: number }[] = [];
   for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) if (Math.max(Math.abs(i), Math.abs(j)) === r && !(j === 2 && i >= -2 && i <= 1)) ring.push({ i, j });
@@ -34,15 +38,47 @@ for (let r = 1; r <= RINGS; r++) {
   CELLS.push(...ring);
 }
 export const cellAt = (c: { i: number; j: number }) => ({ x: c.i * PITCH.x, z: c.j * PITCH.z });
-/** The block of a lot, or null for the airport. */
-export function cellOf(n: Nation, k: number) {
-  if (n.lots[k]?.b === 'airport') return null;
-  let at = 0;
-  for (let q = 0; q < k; q++) if (n.lots[q].b !== 'airport') at++;
-  return CELLS[at];
-}
+const same = (a: Cell, b: Cell) => a.i === b.i && a.j === b.j;
+/** Older saved games have no chosen places: their buildings keep the blocks they had. */
+export function settle(n: Nation) { n.extras ??= []; let at = 0; for (const l of n.lots) if (l.b !== 'airport') { l.at ??= CELLS[at]; at++; } return n; }
+export const cellOf = (n: Nation, k: number) => n.lots[k]?.at ?? null;
 export const placeOf = (n: Nation, k: number) => { const c = cellOf(n, k); return c ? cellAt(c) : AIRPORT; };
-export const hasRoom = (n: Nation) => n.lots.filter((l) => l.b !== 'airport').length < CELLS.length;
+export const cellUnder = (x: number, z: number): Cell => ({ i: Math.round(x / PITCH.x), j: Math.round(z / PITCH.z) });
+export const lotOn = (n: Nation, c: Cell) => n.lots.findIndex((l) => l.at && same(l.at, c));
+/** Can a building stand on this block? It must be free and touch the town, so that the roads meet. `skip`: the lot that moves. */
+export function freeCell(n: Nation, c: Cell, skip = -1): boolean {
+  if (!CELLS.some((q) => same(q, c)) || lotOn(n, c) >= 0 || n.extras.some((e) => same(cellUnder(e.x, e.z), c))) return false;
+  const near = (q: Cell) => Math.max(Math.abs(q.i - c.i), Math.abs(q.j - c.j)) === 1;
+  return near({ i: 0, j: 0 }) || n.lots.some((l, k) => k !== skip && l.at && near(l.at)) || (c.j > 0 && c.j < 4 && c.i > -4 && c.i < 3 && n.lots.some((l) => l.b === 'airport'));
+}
+/** The block the game suggests. */
+export const nextCell = (n: Nation): Cell | undefined => CELLS.find((c) => freeCell(n, c));
+export const hasRoom = (n: Nation) => !!nextCell(n);
+
+// ---- objects of the player's own choice
+export type ExtraId = 'tree' | 'palm' | 'flowers' | 'bench' | 'lamp' | 'flag' | 'car' | 'statue' | 'fountain' | 'pond' | 'playground' | 'turbine' | 'pump' | 'cottage';
+/** `r`: how much room it needs, `price`: a share of the price of homes. Small ones also fit beside a building. */
+export const EXTRAS: Record<ExtraId, { name: string; r: number; price: number; people?: number }> = {
+  tree: { name: 'Tree', r: 0.6, price: 0.03 }, palm: { name: 'Palm', r: 0.6, price: 0.03 }, flowers: { name: 'Flowers', r: 0.7, price: 0.03 }, bench: { name: 'Bench', r: 0.7, price: 0.04 }, lamp: { name: 'Street lamp', r: 0.4, price: 0.05 }, flag: { name: 'Flag', r: 0.4, price: 0.06 },
+  car: { name: 'Car', r: 1.7, price: 0.1 }, statue: { name: 'Statue', r: 1.5, price: 0.2 }, fountain: { name: 'Fountain', r: 2.2, price: 0.25 }, pond: { name: 'Pond', r: 3.4, price: 0.2 }, playground: { name: 'Playground', r: 3, price: 0.3, people: 4 }, turbine: { name: 'Wind turbine', r: 1.6, price: 0.45, people: 2 }, pump: { name: 'Old oil pump', r: 2.6, price: 0.4, people: 2 }, cottage: { name: 'Cottage', r: 2.9, price: 0.35, people: 8 },
+};
+export const EXTRA_IDS = Object.keys(EXTRAS) as ExtraId[], MOST = 300, EDGE = RINGS * PITCH.x + 8;
+export const extraPrice = (n: Nation, k: ExtraId) => round(price(n, 'homes') * EXTRAS[k].price);
+/** Free ground, clear of roads, buildings and other objects? */
+export function fits(n: Nation, k: ExtraId, x: number, z: number, skip = -1): boolean {
+  const { r } = EXTRAS[k], c = cellUnder(x, z), dx = Math.abs(x - c.i * PITCH.x), dz = Math.abs(z - c.j * PITCH.z);
+  // Roads run between the blocks, also where the town has not grown yet
+  if (Math.abs(x) > EDGE || Math.abs(z) > EDGE || dx > 7.9 - r || dz > 7.4 - r) return false;
+  if (c.j === 2 && c.i >= -2 && c.i <= 1) return false;
+  if ((same(c, { i: 0, j: 0 }) || lotOn(n, c) >= 0) && (r > 0.7 || (dx < 6.5 && dz < 6))) return false;
+  return n.extras.every((e, q) => q === skip || Math.hypot(e.x - x, e.z - z) >= (r + EXTRAS[e.k].r) * 0.9);
+}
+/** The closest free ground to a tapped point, or null. */
+export function closest(n: Nation, k: ExtraId, x: number, z: number, skip = -1): { x: number; z: number } | null {
+  let best: { x: number; z: number } | null = null, d = 7; const X = Math.round(x * 2) / 2, Z = Math.round(z * 2) / 2;
+  for (let a = -6; a <= 6; a += 0.5) for (let b = -6; b <= 6; b += 0.5) { const e = Math.hypot(a, b); if (e < d && fits(n, k, X + a, Z + b, skip)) { d = e; best = { x: X + a, z: Z + b }; } }
+  return best;
+}
 
 /** `lot`: the lot to build on, or the one to make larger. */
 export interface Plan { b: HomeId; lot: number; lv: number; coins: number }
@@ -59,11 +95,11 @@ export function plans(n: Nation): Plan[] {
   // Every third project makes something old larger
   return n.done > 5 && n.done % 3 === 2 ? [ups[0], main, ...more, ...ups.slice(1)] : [main, ...more, ...ups];
 }
-export function build(n: Nation, p: Plan) {
-  if (p.lot < n.lots.length) n.lots[p.lot].lv = p.lv; else n.lots.push({ b: p.b, lv: 1 });
+export function build(n: Nation, p: Plan, at?: Cell, turn = 0) {
+  if (p.lot < n.lots.length) n.lots[p.lot].lv = p.lv; else n.lots.push(p.b === 'airport' ? { b: p.b, lv: 1 } : { b: p.b, lv: 1, at: { ...(at ?? nextCell(n)!) }, turn });
   n.done++; n.spent += p.coins;
 }
-export const people = (n: Nation) => 180 + n.lots.reduce((a, l) => a + HOMES[l.b].people * l.lv, 0);
+export const people = (n: Nation) => 180 + n.lots.reduce((a, l) => a + HOMES[l.b].people * l.lv, 0) + n.extras.reduce((a, e) => a + (EXTRAS[e.k].people ?? 0), 0);
 /** Cars on the roads: more people, more traffic. */
 export const cars = (n: Nation) => Math.min(70, 2 + Math.floor(n.done * 0.9));
 /** Every project at home makes clients abroad pay a little more. */

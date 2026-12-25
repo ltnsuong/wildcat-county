@@ -81,11 +81,11 @@ export class Board {
 export interface Level { n: number; moves: number; goals: { t: number; need: number }[]; rock: number[] }
 /** Level n. The goals follow a pattern, so level 7 is always the same level 7. */
 export function level(n: number): Level {
-  const r = rng(n * 77 + 5), hard = Math.min(1, n / 24), breather = n % 5 === 0 ? -4 : 0;
+  const r = rng(n * 77 + 5), hard = Math.min(1, n / 24), more = Math.max(0, n - 24) / (n + 16), breather = n % 5 === 0 ? -4 : 0;
   const kinds = [0, 1, 2, 3, 4].map((t) => ({ t, k: r() })).sort((a, b) => a.k - b.k).map((x) => x.t), count = n < 2 ? 1 : n < 6 ? 2 : 2 + (r() < 0.45 ? 1 : 0);
   // The first level collects oil, so the idea is clear at once.
   if (n === 1) kinds.unshift(0);
-  const each = Math.round(((n === 1 ? 12 : 13) + 9 * hard + breather * 0.5) * (count === 3 ? 0.8 : 1)), rock = Array(W * H).fill(0), layers = n >= 3 && n % 2 === 1;
+  const each = Math.round(((n === 1 ? 12 : 13) + 9 * hard + 5 * more + breather * 0.5) * (count === 3 ? 0.8 : 1)), rock = Array(W * H).fill(0), layers = n >= 3 && n % 2 === 1;
   if (layers) { const rows = 2 + Math.floor(r() * 1.6 + hard * 0.4); for (let y = H - rows; y < H; y++) for (let x = 0; x < W; x++) { const e = Math.abs(x - 3); if (e < 3 && y >= H - rows + (n % 4 === 1 ? Math.floor(e / 2) : 0)) rock[y * W + x] = n > 16 && y === H - 1 && e < 2 ? 2 : 1; } }
   return { n, moves: 18 + (layers ? 6 : 0) + (count === 3 ? 3 : 0), goals: kinds.slice(0, layers ? Math.max(1, count - 1) : count).map((t) => ({ t, need: each })), rock };
 }

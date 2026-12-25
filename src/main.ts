@@ -82,13 +82,14 @@ const emit = (x: number, y: number, z: number, tint: string, size: number, up: n
 
 // ------------------------------------------------------------------ the green valley
 const probe = new T.Vector3();
+const onScreen = (x: number, y: number, z: number) => { probe.set(x, y, z).project(camera); return { x: (probe.x * 0.5 + 0.5) * innerWidth, y: (0.5 - probe.y * 0.5) * innerHeight, ok: probe.z < 1 && Math.abs(probe.x) < 1.15 && Math.abs(probe.y) < 1.25 }; };
 const build = makeBuild({
   save, store: () => store(), world, toast: (t, w) => toast(t, w), stop: () => { stopInput(); audio.drive(0, false); }, where: () => me(),
   bring(x, z) {
     if (job || busy) return 'Finish or drop your field job first. You can drop it in the Jobs menu.'; if (hero.car === heli && !landed()) return 'Land the helicopter first.';
     if (hero.car) { hero.car.v = 0; hero.car = null; } Object.assign(hero, { x, z, vy: 0, h: Math.PI, stride: 0 }); for (let i = 0; i < 8 && solve(hero, 0.5, null, 0); i++); hero.y = floorAt(hero.x, hero.z, 1); look.yaw = 0; return '';
   },
-  screen: (x, y, z) => { probe.set(x, y, z).project(camera); return { x: (probe.x * 0.5 + 0.5) * innerWidth, y: (0.5 - probe.y * 0.5) * innerHeight, ok: probe.z < 1 && Math.abs(probe.x) < 1.15 && Math.abs(probe.y) < 1.25 }; },
+  screen: onScreen,
   blocks: (x, z, dir) => [me(), ...mine].some((o) => { const f = (o.x - x) * dir; return f > 0 && f < 13 && Math.abs(o.z - z) < 2.6; }),
 });
 $('valley').onclick = () => { if (!busy && playing) { audio.start(); build.open(); } };
@@ -475,4 +476,4 @@ requestAnimationFrame(tick);
 addEventListener('pagehide', store);
 $('loading').remove();
 // Used by the automated play test.
-Object.assign(window, { __game: { build, hero, truck, logger, boat, heli, wx, save, look, traffic, people, info: () => ({ job: job && { id: job.def.id, at: job.at, seed: job.seed, mistakes: job.mistakes, step: step() }, busy, ratio, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), sim: (s: number) => { for (let i = 0; i < s * 30; i++) if (!busy) simulate(1 / 30); hud(); } } });
+Object.assign(window, { __game: { build, screen: onScreen, hero, truck, logger, boat, heli, wx, save, look, traffic, people, info: () => ({ job: job && { id: job.def.id, at: job.at, seed: job.seed, mistakes: job.mistakes, step: step() }, busy, ratio, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), sim: (s: number) => { for (let i = 0; i < s * 30; i++) if (!busy) simulate(1 / 30); hud(); } } });
