@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { stopAt } from '../src/abroad';
 import * as D from '../src/duties';
 import * as L from '../src/land';
-import { LANE, STREET, way } from '../src/oilman';
+import { IDLE, LANE, STREET, way } from '../src/oilman';
 import * as A from '../src/abroad';
 
 const land = (i: number, wells = 3) => { const l = L.makeLand(i); l.plots.forEach((p, k) => { p.s = k < wells ? 2 : 0; }); return l; };
@@ -21,10 +21,10 @@ describe('jobs for the oilman', () => {
   });
   it('needs a producing well, and one is enough', () => { expect(D.canWork(land(1, 0))).toBe(false); const l = land(1, 1); expect(D.canWork(l)).toBe(true); expect(D.begin(l, 5).plots).toEqual([0, 0]); });
   it('can always be done in time for the bonus', () => {
-    for (let i = 0; i < 8; i++) for (let n = 0; n < 60; n++) { const l = land(i, 24), j = D.begin(l, n), road = A.roadTime(l, j, stopAt('market')), work = D.stopsOf(l, n).reduce((a, s) => a + D.tapsFor(n, s[1]) * 0.25 + 0.5, 0), left = D.timeFor(l, n, road); expect(road).toBeGreaterThan(1); expect(left, `${i} ${n}`).toBeGreaterThan(road + work); expect(left, `${i} ${n}`).toBeLessThan((road + work) * 3); }
+    for (let i = 0; i < 8; i++) for (let n = 0; n < 60; n++) { const l = land(i, 24), j = D.begin(l, n), road = A.roadTime(l, j, IDLE), work = D.stopsOf(l, n).reduce((a, s) => a + D.tapsFor(n, s[1]) * 0.25 + 0.5, 0), left = D.timeFor(l, n, road); expect(road).toBeGreaterThan(1); expect(left, `${i} ${n}`).toBeGreaterThan(road + work); expect(left, `${i} ${n}`).toBeLessThan((road + work) * 3); }
   });
   it('never drives through a well or a plant', () => {
-    const places: { x: number; z: number }[] = [...Array.from({ length: 24 }, (_, k) => stopAt('well', k)), ...(['office', 'market', 'village', 'tanks', 'far'] as const).map((p) => stopAt(p))];
+    const places: { x: number; z: number }[] = [...Array.from({ length: 24 }, (_, k) => stopAt('well', k)), ...(['office', 'market', 'village', 'tanks', 'far'] as const).map((p) => stopAt(p)), IDLE];
     const solid = [...Array.from({ length: 24 }, (_, k) => ({ ...A.plotAt(k), w: 4.5, d: 5 })), ...(['tanks', 'refinery', 'lng', 'crew'] as const).map((b) => ({ x: A.SITE[b][0], z: A.SITE[b][1], w: b === 'crew' ? 6.5 : 8.5, d: 3.7 }))];
     const hits: string[] = []; for (const a of places) for (const b of places) { let c = a; for (const q of way(a, b)) { const n = Math.ceil(Math.hypot(q.x - c.x, q.z - c.z)); for (let i = 0; i <= n; i++) { const x = c.x + ((q.x - c.x) * i) / Math.max(1, n), z = c.z + ((q.z - c.z) * i) / Math.max(1, n); if (solid.some((s) => Math.abs(x - s.x) < s.w && Math.abs(z - s.z) < s.d)) hits.push(`${JSON.stringify(a)} ${JSON.stringify(b)} at ${x},${z}`); } c = q; } if (c !== b) hits.push('not there'); }
     expect(hits).toEqual([]);    expect(LANE).toBeLessThan(2); expect(STREET).toBe(18);

@@ -220,13 +220,24 @@ $('home').onclick = () => { // a way back if a vehicle gets stuck
   hero.car = null; Object.assign(hero, { x: 20, z: 3, y: 0, vy: 0, h: Math.PI }); Object.assign(truck, { x: 14, z: -2, h: -Math.PI / 2, v: 0 }); Object.assign(logger, { x: 46, z: -4, h: -Math.PI / 2, v: 0 }); Object.assign(heli, { x: PAD.x, z: PAD.z, y: 0, h: -Math.PI / 2, v: 0, vx: 0, vz: 0, vy: 0 }); dockBoat(); look.yaw = 0; $('menu').hidden = true;
 };
 $('win-ok').onclick = () => { $('win').hidden = true; if (done() < JOBS.length) openJobs(); };
-const sound = $('sound'); const paintSound = () => { sound.setAttribute('aria-pressed', String(!save.muted)); sound.classList.toggle('off', save.muted); }; audio.muted = save.muted; paintSound();
+const sound = $('sound'); const paintSound = () => { sound.setAttribute('aria-pressed', String(!save.muted)); sound.classList.toggle('off', save.muted); document.querySelectorAll('.mute').forEach((e) => { e.setAttribute('aria-pressed', String(!save.muted)); }); }; audio.muted = save.muted; paintSound();
 sound.onclick = () => { save.muted = !save.muted; audio.start(); audio.mute(save.muted); paintSound(); store(); };
 const full = $('full'); full.hidden = !document.fullscreenEnabled; full.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { full.hidden = true; }); };
 // The browser sometimes hands over the saved game late or not at all. Then the second copy brings it back.
 const second = ours ? Promise.resolve(null) : restore(KEY);
-$('play').onclick = async () => { if (!ours) { const old = kept() ?? (await second); if (old) { try { localStorage.setItem(KEY, old); } catch { /* use it as it is */ } ours = true; try { Object.assign(save, JSON.parse(old)); } catch { /* start fresh */ } location.reload(); return; } } audio.start(); audio.tap(); playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (build.started) build.resume(); else if (!done()) startJob(JOBS[0]); else toast(done() < JOBS.length ? 'Welcome back. There is a green valley north of camp, waiting to be developed. Tap Valley to begin, or Jobs for the next field job.' : 'Welcome back. Every field job is done. Tap Valley to build in the north.', 'Dana'); };
-if (done()) $('play').textContent = 'Continue';
+$('play').onclick = async () => { if (!ours) { const old = kept() ?? (await second); if (old) { try { localStorage.setItem(KEY, old); } catch { /* use it as it is */ } ours = true; try { Object.assign(save, JSON.parse(old)); } catch { /* start fresh */ } location.reload(); return; } } audio.start(); audio.tap(); playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (location.hash === '#walk') walk(); else if (build.started) build.resume(); else build.open(); };
+/** The field on foot. The first time, it explains the controls and starts the first job. */
+let shownHow = false;
+const walk = () => {
+  if (!done() && !job) startJob(JOBS[0]);
+  if (shownHow) return;
+  shownHow = true;
+  const how = matchMedia('(pointer: coarse)').matches ? 'Your left thumb moves, your right thumb looks around. It is best with the phone on its side. Tap Valley to go back.' : 'W A S D to move or drive, drag to look, F to get in or out, E to act, Space to jump, J for jobs.';
+  setTimeout(() => toast(how, 'Dana', 8000), job ? 5200 : 0);
+};
+// Two buttons that all views from above share
+document.addEventListener('click', (e) => { const t = e.target as HTMLElement; if (t.closest('.mute')) sound.click(); else if (t.closest('#town [data-do=leave]')) walk(); });
+if (done() || build.started) $('play').textContent = 'Continue';
 
 // ------------------------------------------------------------------ collisions
 const inside = (b: { h: number; b?: number }, y: number) => y < b.h - 0.35 && y + 1.7 > (b.b ?? -9);

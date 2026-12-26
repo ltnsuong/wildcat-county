@@ -15,7 +15,10 @@ export function makeBoard(root: HTMLElement, o: BoardHost) {
   for (const k of ['pointerup', 'pointercancel'] as const) addEventListener(k, (e) => touch.delete(e.pointerId));
   root.addEventListener('wheel', (e) => { zoom = near(zoom * (1 + e.deltaY * 0.001)); }, { passive: true });
   const setTip = (t: string) => { const e = q('.b-tip'); if (e.textContent !== t && t) e.textContent = t; e.classList.toggle('show', !!t); };
+  let rolled = NaN;
   return {
+    /** The money counts up and down instead of jumping. */
+    roll(n: number, dt: number) { rolled = o.calm || Number.isNaN(rolled) || Math.abs(n - rolled) < 1 + Math.abs(n) * 0.004 ? n : rolled + (n - rolled) * Math.min(1, dt * 7); return rolled === n ? n : Math.round(rolled); },
     q, at, goal, pins, get on() { return on; }, get view() { return { x: o.origin.x + at.x, z: o.origin.z + at.z, d: o.dist() * zoom }; },
     show(v: boolean) { on = v; root.hidden = !v; document.body.classList.toggle('town', v); if (!v) touch.clear(); }, look(x: number, z: number, now = false) { goal.x = x; goal.z = z; o.clamp(goal); if (now) Object.assign(at, goal); },
     tip(t: string, ms = 5000) { setTip(t); until = clock + ms / 1000; }, hint(t: string) { if (clock > until) setTip(t); },
@@ -28,10 +31,12 @@ export function makeBoard(root: HTMLElement, o: BoardHost) {
     },
     pin(key: string, cls: string, html: string, label: string, x: number, y: number, z: number) {
       if (z < at.z - 44 * zoom) return; // too far away to be tapped
-      const p = o.screen(o.origin.x + x, y, o.origin.z + z); if (!p.ok) return; used.add(key);
+      const p = o.screen(o.origin.x + x, y, o.origin.z + z); if (!p.ok || p.x < -6 || p.x > innerWidth + 6) return; used.add(key);
       let e = pins.get(key); if (!e) { e = document.createElement('button'); e.dataset.pin = key; pins.set(key, e); q('.pins').append(e); }
-      if (e.dataset.html !== html) { e.dataset.html = html; e.innerHTML = `<span>${html}</span>`; e.setAttribute('aria-label', label); } if (e.className !== `pin ${cls}`) e.className = `pin ${cls}`;
-      e.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-100%) scale(${Math.min(1.1, Math.max(0.78, 1 / zoom))})`;
+      if (e.dataset.html !== html) { e.dataset.html = html; e.innerHTML = `<span>${html}</span>`; e.setAttribute('aria-label', label); e.dataset.half = ''; } if (e.className !== `pin ${cls}`) e.className = `pin ${cls}`;
+      // Never cut off at the edge of the screen
+      const half = +(e.dataset.half ||= String(e.offsetWidth / 2)) + 5, x1 = Math.min(innerWidth - half, Math.max(half, p.x));
+      e.style.transform = `translate(${x1.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-100%) scale(${Math.min(1.1, Math.max(0.78, 1 / zoom))})`;
     },
     begin(dt: number) { clock += dt; const f = Math.min(1, dt * 6); at.x += (goal.x - at.x) * f; at.z += (goal.z - at.z) * f; used.clear(); },
     end() { for (const [k, e] of pins) if (!used.has(k)) { e.remove(); pins.delete(k); } },

@@ -6,6 +6,8 @@ type P = { x: number; z: number };
 export const SPEED = 25;
 /** The street, the free lane that leads up between the plants, and the shore in the countries at sea. */
 export const STREET = 18, LANE = 0.6, SHORE = 7;
+/** Between two jobs he waits here, in front, beside the market stall and out of the way of the clients. */
+export const IDLE = { x: -12.6, z: 26.2 };
 /** The way from one place to another along streets and between the wells, never through them. */
 export function way(a: P, b: P): P[] {
   const out: P[] = [], up = (p: P) => p.z < 15, row = (p: P) => (p.z > 7 ? STREET : p.z);

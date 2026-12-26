@@ -6,7 +6,7 @@ import { stopsOf, type Place, type Task } from './duties';
 import { rng } from './match';
 import { at, Kit, pumpjack } from './models';
 import { placeOf, village } from './places';
-import { makeOilman, secondsTo } from './oilman';
+import { IDLE, makeOilman, secondsTo } from './oilman';
 import { fence, flame, flowers, house, leafy, tankerTruck, vessel, windows } from './vale';
 
 const PALE = '#e9ecef', STEEL = '#3a3f49', HUES = ['#d23c2e', '#1f7fc4', '#f0a01e', '#2f8f6b', '#8a5cf0', '#e0567a', '#17a0a8', '#8d5a4a'];
@@ -73,7 +73,7 @@ export function makeAbroad() {
     scene, crowd, man, /** The well that is on fire, or -1. */ fire(k: number) { burning = k; }, empty: (id: string) => piles.fill(id, 0), truck() { if (trip < 0) trip = 0; },
     /** Draws the land of a country. */
     load(l: Land) {
-      const c = country(l.i), look = placeOf(l.i), r = rng(l.i * 19 + 3); sea = c.sea; seen = l; [...base.children].forEach(drop); for (const v of now.values()) drop(v.o); now.clear(); pops.length = 0; piles.clear(); crowd.clear(LOOKS[l.i % LOOKS.length]); man.reset(stopAt('market'), sea); trip = -1;
+      const c = country(l.i), look = placeOf(l.i), r = rng(l.i * 19 + 3); sea = c.sea; seen = l; [...base.children].forEach(drop); for (const v of now.values()) drop(v.o); now.clear(); pops.length = 0; piles.clear(); crowd.clear(LOOKS[l.i % LOOKS.length]); man.reset(IDLE, sea); trip = -1;
       scene.background = new T.Color(look.sky); scene.fog = new T.Fog(look.sky, 130, 330);
       const g = new T.PlaneGeometry(420, 360, 84, 72).rotateX(-Math.PI / 2), p = g.attributes.position, col = new Float32Array(p.count * 3), A = new T.Color(look.ground[0]), B = new T.Color(look.ground[1]), H = new T.Color(look.hill), S = new T.Color('#ead9a4'), C = new T.Color(), ph = [r() * 9, r() * 9, r() * 9];
       for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), n = 0.5 + 0.25 * Math.sin(x * 0.07 + ph[0]) + 0.25 * Math.sin(z * 0.09 + ph[1] + x * 0.03), far = Math.max(0, Math.abs(x) - 74, sea ? 0 : -z - 72, z - 82), hill = far ? Math.max(0, look.rise(far, x, z)) : 0; let y = hill - 0.03; if (sea) y = z < 7 ? -5 : z < 12 ? y - 0.0 : y; p.setY(i, y); C.copy(A).lerp(B, n).lerp(H, Math.min(1, hill / 9)); if (sea && z < 12) C.copy(S); C.toArray(col, i * 3); }

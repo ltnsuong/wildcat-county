@@ -7,7 +7,7 @@ const [, , J, out, portrait] = process.argv, job = +J, ids = ['pump', 'log', 'le
   const c = await b.newContext({ viewport: portrait ? { width: 390, height: 760 } : { width: 740, height: 360 }, hasTouch: true, isMobile: true });
   const p = await c.newPage(), errors = []; p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)));
   await p.addInitScript((s) => { if (!localStorage.getItem('wildcat-county/save')) localStorage.setItem('wildcat-county/save', JSON.stringify(s)); }, { stars: Object.fromEntries(ids.slice(0, job).map((k) => [k, 2])), hour: 8 + (job % 5) * 2.4, sky: process.env.SKY || 'auto' });
-  await p.goto('file://' + require('path').resolve(__dirname, '../dist/index.html')); await p.waitForTimeout(800);
+  await p.goto('file://' + require('path').resolve(__dirname, '../dist/index.html') + '#walk'); await p.waitForTimeout(800);
   let n = 0; const shot = () => p.screenshot({ path: `${out}/p${job}${portrait ? 'v' : ''}-${n++}.png` });
   await p.tap('#play'); await p.waitForTimeout(300);
   if (job) { await p.tap('#jobs'); await p.waitForTimeout(200); await shot(); await p.locator('.job', { hasText: ['The lazy pump', 'Eyes in the hole', 'Smell of gas', 'Just enough', 'Kick!', 'Fill the space', 'Ice in the pipe', 'Man overboard', 'Special delivery', 'Last boat out', 'Lightning strike'][job] }).tap(); }

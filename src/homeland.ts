@@ -226,7 +226,7 @@ export function makeHomeland(h: HomeHost) {
     hide(v: boolean) { b.show(!v); },
     tick(t: number, dt: number) { view.tick(t, dt, h.calm, b.at); },
     draw(dt: number) {
-      if (!b.on) return; const far = hand && isLot(hand) ? (innerWidth < innerHeight ? 1.75 : 1.4) : 1; back = h.calm ? far : back + (far - back) * Math.min(1, dt * 5); b.begin(dt); b.text([['#n-coins b', $n(h.money())], ['#n-people b', short(N.people(n))], ['.lv', h.badge()], ['.where', N.rankOf(n)]]);
+      if (!b.on) return; const far = hand && isLot(hand) ? Math.min(innerWidth < innerHeight ? 1.75 : 1.4, 0.95 + 0.2 * reach()) : 1; back = h.calm ? far : back + (far - back) * Math.min(1, dt * 5); b.begin(dt); b.text([['#n-coins b', $n(b.roll(h.money(), dt))], ['#n-people b', short(N.people(n))], ['.lv', h.badge()], ['.where', N.rankOf(n)]]);
       if (hand || picking) {
         const a = hand; if (a && isLot(a)) for (const w of (spots ??= places(a))) if (w.x !== a.x || w.z !== a.z) b.pin(`cell:${w.c.i},${w.c.j}`, 'spot plus', '<b>+</b>', 'Put it here', w.x, 0.5, w.z); b.end();
         const cost = !a ? 0 : a.w === 'build' ? a.plan.coins : a.w === 'new' ? N.extraPrice(n, a.k) : 0, short1 = cost > h.money(), key = a ? ['hand', a.w, isLot(a) ? '' : a.k, a.ok, a.put, short1, cost].join('|') : `pick|${n.done}`;
@@ -239,7 +239,7 @@ export function makeHomeland(h: HomeHost) {
       b.pin('site:x', up ? 'up can here' : 'spot new here', up ? `${ARROW}<b>${p.lv}</b>` : `${CRANE}<b>${name}</b>`, `${name}, ${up ? 'upgrade' : 'build'}`, w.x, up ? 0.5 : 1, w.z + (up ? 5 : 0)); b.pin('hall:x', 'up', `<b>${N.rankOf(n)}</b>`, 'About your country', N.cellAt(N.hallOf(n)).x, 0.5, N.cellAt(N.hallOf(n)).z + 7); b.end();
       const key = [p.b, p.lot, p.lv, miss > 0 && about(miss) + h.prize()].join('|');
       if (key !== barKey) { const fresh = !barKey.startsWith([p.b, p.lot, p.lv].join('|')); barKey = key; const title = up ? `${name}, level ${p.lv}` : `Build: ${name.toLowerCase()}`;
-        q('.nowbar').innerHTML = `<div class="now idea"><button class="art" data-do="show" aria-label="Show the place">${miss > 0 ? PLAY : CRANE}</button><div><b>${title}</b><p>${miss > 0 ? `You need ${$n(about(miss))} more. A quick game pays up to ${h.prize()}.` : `${N.HOMES[p.b].why}.`}</p></div><button class="go" data-do="build">${miss > 0 ? `Play<br>${h.prize()}` : `${up ? 'Upgrade' : 'Build'}<br>${$n(p.coins)}`}</button></div><button class="go plain other" data-do="${miss > 0 ? 'abroad' : 'other'}">${miss > 0 ? 'Earn<br>abroad' : 'Other<br>idea'}</button>`; if (fresh) b.bump(q('.idea .art')); }
+        q('.nowbar').innerHTML = `<div class="now idea"><button class="art" data-do="show" aria-label="Show the place">${miss > 0 ? PLAY : CRANE}</button><div><b>${title}</b><p>${miss > 0 ? `You need ${$n(about(miss))} more. A game pays ${h.prize()}.` : `${N.HOMES[p.b].why}.`}</p></div><button class="go" data-do="build">${miss > 0 ? `Play<br>${h.prize()}` : `${up ? 'Upgrade' : 'Build'}<br>${$n(p.coins)}`}</button></div><button class="go plain other" data-do="${miss > 0 ? 'abroad' : 'other'}">${miss > 0 ? 'Earn<br>abroad' : 'Other<br>idea'}</button>`; if (fresh) b.bump(q('.idea .art')); }
       const i = h.income(); b.hint(!n.done ? 'This is your own country. The money you earn abroad builds it.' : miss > 0 && i ? `${i.name} sends you ${$n(i.perMinute)} a minute.` : '');
     },
   };
