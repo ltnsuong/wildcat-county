@@ -1,5 +1,7 @@
 # App Store texts
 
+**Pictures:** the folder `medium` (1206 x 2622) is for "iPhone with Dynamic Island (medium display)", which Apple requires. The pictures next to this file (1320 x 2868) are for the large display, which is optional.
+
 **Name** (30 at most): Wildcat County
 
 **Subtitle** (30): Find oil, build your country
