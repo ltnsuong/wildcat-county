@@ -14,7 +14,7 @@ import { bank, prize, type Endless } from './levels';
 import * as A from './accidents';
 import * as D from './duties';
 import * as Nb from './neighbours';
-import { makePartners, RIG, type Net } from './partners';
+import { makePartners, RIG, type Net, invited } from './partners';
 import { ENDLESS, ENDLESS_IDS } from './more';
 import { COIN, STAR } from './portrait';
 import { portrait } from './photo';
@@ -110,7 +110,7 @@ export function makeJourney(h: JourneyHost) {
     }
   }
   const partners = makePartners({ net: () => w.net, signUp, money: () => h.save.money, add(n) { h.save.money = Math.max(0, h.save.money + n); }, store: () => h.store(), tip: say2, gain, card, ask, earn, prize: () => $n(most(game())), close });
-  let fieldIn = 8; /** Income of the shared field, and an invitation from a friend. */
+  let fieldIn = invited() ? 2 : 8; /** Income of the shared field, and an invitation from a friend. */
   function shared(dt: number) { if (!Nb.available || busy || gaming || nat.holding || (fieldIn -= dt) > 0) return; fieldIn = 60; if (partners.invite) void partners.open(); else if (w.net?.book) void partners.sync().catch(() => 0); }
   async function neighbours() {
     if (!nat.on || busy) return; if (!w.net && !(await signUp())) return; const net = w.net!; let likes = 0;
