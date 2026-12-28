@@ -119,6 +119,8 @@ ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size
   .aerial > header { position: absolute; top: calc(10px + var(--t)); left: calc(10px + var(--l)); right: calc(10px + var(--r)); display: flex; gap: 6px; align-items: center; } .aerial > header .chip { box-shadow: 0 2px 6px #0003; } #t-coins { margin-right: auto; } .walk { background: #fff; color: var(--ink); border-radius: 12px; min-height: 44px; padding: 6px 13px; box-shadow: 0 2px 6px #0003; }
   .side .mute { min-height: 40px; place-content: center; } .side .mute svg { width: 24px; height: 24px; } .mute .cross { display: none; } .mute[aria-pressed=false] .cross { display: block; } .mute[aria-pressed=false] .wave { display: none; }
   .buy.small > span { width: auto; min-width: 46px; min-height: 40px; grid-template-columns: auto; padding: 4px 6px 6px; } .buy.small em { grid-column: 1; width: 34px; } .buy.small .prod { width: 24px; height: 23px; } .first .side [data-do] { display: none; }
+  .guest [data-do=decor], .guest [data-do=towns], .guest #n-coins, .guest .lv { display: none !important; } .now.hand .row .go:disabled { opacity: 0.55; }
+  @media (orientation: landscape) { #nation .side { grid-template-columns: auto auto; } }
   .aerial .idea p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .idea .go { animation: nudge 2.2s ease-in-out 5s infinite; }
   @media (orientation: portrait) { .aerial .now.idea { min-height: 92px; } }
@@ -178,3 +180,4 @@ ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size
 .left { white-space: nowrap; } .card .wish p { margin: 0; text-align: left; } .ways { display: grid; gap: 8px; } .way { min-height: 52px; padding: 9px 14px; border-radius: 12px; border: 2px solid #b9c6cc; background: #fff; color: #17202b; font-size: 16px; line-height: 1.25; text-align: left; } .way:active { background: #e8eef1; }
 @media (orientation: landscape) and (max-height: 560px) { .card.alarm { width: min(100%, 700px); display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; align-content: center; } .card.alarm > * { grid-column: 1; margin-block: 4px; } .card.alarm .ways { grid-column: 2; grid-row: 1 / span 6; align-content: center; } }
 @keyframes nudge { 0%, 30%, 100% { transform: none; } 12% { transform: scale(1.07); } 20% { transform: scale(0.98); } }
+@media (orientation: landscape) and (max-height: 560px) { #vale .card.joinup { padding: 10px 20px; gap: 4px; width: min(100%, 560px); } #vale .card.joinup .bigico { display: none; } #vale .card.joinup p { margin: 4px 0; } #vale .card.joinup h2 { margin: 0; } #vale .card.joinup .go { margin-top: 6px; } }

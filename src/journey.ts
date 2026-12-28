@@ -11,11 +11,14 @@ import * as L from './land';
 import { bank, prize, type Endless } from './levels';
 import * as A from './accidents';
 import * as D from './duties';
+import * as Nb from './neighbours';
 import { ENDLESS, ENDLESS_IDS } from './more';
 import { COIN, portrait, STAR } from './portrait';
 import { ARROW, GLOBE, icon, side } from './town';
 
-export interface JourneySave { xp: number; level: number; at: number; lands: Record<number, L.Land>; lv: Partial<Record<Endless, number>>; n: number; met: number[]; nation?: N.Nation; last?: number }
+export interface JourneySave { xp: number; level: number; at: number; lands: Record<number, L.Land>; lv: Partial<Record<Endless, number>>; n: number; met: number[]; nation?: N.Nation; last?: number;
+  /** Only for players who let others see their town: the key, and the name of the company. */
+  net?: Nb.Name & { key: string } }
 export interface JourneyHost {
   save: { money: number; vale: { level: number; done: Record<string, number> }; stars: Record<string, number>; world?: JourneySave }; store(): void; calm: boolean; screen: Screen; toast(t: string): void;
   /** Shows a card and gives back the number of the button. */
@@ -28,6 +31,7 @@ const LENS = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="20" cy="20
 const scenery = (n: number) => { const p = placeOf(n), home = n < 0, sea = !home && L.country(n).sea, sky = home ? '#cfeaf3' : p.sky, hill = home ? '#d58a55' : p.hill, land = home ? '#86c25a' : p.ground[0]; return `<svg viewBox="0 0 120 76" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M0 0h120v76H0z" fill="${sky}"/><circle cx="76" cy="14" r="7" fill="#ffe27a"/><path d="M0 52q22-20 44-5 20-16 44-3 16-9 32 0v32H0z" fill="${hill}"/>${home ? '' : p.picture}<path d="M0 58q50-10 120 0v18H0z" fill="${sea ? p.water : land}"/>${sea ? '<path d="M46 64l3-14h22l3 14" fill="none" stroke="#d23c2e" stroke-width="3"/><path d="M43 46h34v5H43z" fill="#46525e"/><path d="M56 46l4-15 4 15z" fill="none" stroke="#fff" stroke-width="2.500"/>' : '<path d="M50 68l7-16 7 16" fill="none" stroke="#46525e" stroke-width="3"/><path d="M42 56l30-9v7l5 2v-12l-4-3-31 10z" fill="#d23c2e"/>'}</svg>`; };
 const BOX = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 17l19-9 19 9v20l-19 8-19-8z" fill="#c98f4e"/><path d="M5 17l19 8 19-8-19-9z" fill="#e9b878"/><path d="M24 25v20" stroke="#8a5a34" stroke-width="3"/></svg>', HAND = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 5h22v16H13z" fill="#e9b878"/><path d="M22 5h4v16h-4z" fill="#8a5a34"/><path d="M4 28h9l12 3c5 1 4 6 0 6h-7 9l12-7c5-2 7 3 3 6L28 45H13l-9-3z" fill="#f3cba9" stroke="#8a5a34" stroke-width="2"/></svg>', HELMET = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 30a16 16 0 0 1 32 0z" fill="#ffcf33"/><path d="M20 13h8v17h-8z" fill="#f0a01e"/><rect x="3" y="29" width="42" height="7" rx="3.500" fill="#f0a01e"/></svg>';
 const STEP: Record<D.Kind, string> = { take: BOX, look: LENS, give: HAND, work: `<i class="red">${WRENCH}</i>` };
+const TOWNS = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M4 22h12v21H4z" fill="#1f7fc4"/><path d="M18 9h13v34H18z" fill="#f0a01e"/><path d="M33 18h11v25H33z" fill="#2f8f6b"/><path d="M7 26h2v3H7zM11 26h2v3h-2zM7 33h2v3H7zM11 33h2v3h-2zM21 14h2v3h-2zM26 14h2v3h-2zM21 21h2v3h-2zM26 21h2v3h-2zM21 28h2v3h-2zM26 28h2v3h-2zM36 23h2v3h-2zM40 23h2v3h-2zM36 31h2v3h-2zM40 31h2v3h-2z" fill="#fff"/></svg>';
 const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)], $n = (n: number) => `$${L.short(n)}`;
 
 export function makeJourney(h: JourneyHost) {
@@ -73,7 +77,48 @@ export function makeJourney(h: JourneyHost) {
   /** The player's own country. The money earned abroad is spent there. */
   function goNation() {
     if (!open()) { const t = 'Your own country opens as soon as you can sell oil in your valley.'; tip(t); h.toast(t); return; }
-    if (land) land.seen = Date.now(); land = null; w.at = -2; b.show(false); h.home(false); for (const l of Object.values(w.lands)) nation.trips[l.i] = l.won; nat.show(true); if (nation.done && h.save.money >= 10) nat.tip(`You brought ${$n(h.save.money)} home. Let us build!`, 4500); h.store();
+    if (land) land.seen = Date.now(); land = null; w.at = -2; shownTown = null; nat.look(null); b.show(false); h.home(false); for (const l of Object.values(w.lands)) nation.trips[l.i] = l.won; nat.show(true); if (nation.done && h.save.money >= 10) nat.tip(`You brought ${$n(h.save.money)} home. Let us build!`, 4500); h.store();
+  }
+  // ---- towns of other players
+  let sent = '', netIn = 5, giftAt = 0, around: Nb.Town[] = [], here = -1; const mark = () => JSON.stringify(Nb.pack(nation)), worth = (n: number) => L.about(N.price(nation, 'homes') * 0.2) * n;
+  const offline = (e: unknown) => { if (e instanceof Error && e.message === 'unknown player' && w.net) { delete w.net; sent = ''; h.store(); return card('<div class="card"><h2>Please join again</h2><p>Your company is not on the list of towns any more. Your own game is safe. Open Towns again to join with a new name.</p><button class="go" data-v="1">Go on</button></div>'); } return card(`<div class="card"><h2>No connection</h2><p>${e instanceof Error && e.message === 'busy' ? 'Many new players are joining right now. Please try again later.' : 'The other towns cannot be reached at the moment. Your own game goes on as always.'}</p><button class="go" data-v="1">Go on</button></div>`); };
+  /** Something that needs the connection. Nothing else can be tapped meanwhile. */
+  async function ask<R>(f: () => Promise<R>): Promise<R | null> { busy = true; try { return await f(); } catch (e) { busy = false; await offline(e); return null; } finally { busy = false; } }
+  /** Sends the own town when it has changed. Without a connection it tries again later. */
+  async function share() { const m = mark(); if (!w.net || m === sent) return; if ((await Nb.save(w.net.key, nation, w.level)) !== false) sent = m; }
+  /** Gifts and likes since the last visit. */
+  async function mail() {
+    if (!w.net) return 0; const r = await Nb.gifts(w.net.key), n = r.from.length; giftAt = Date.now(); if (n) { const c = worth(n); h.save.money += c; h.store(); play.coin(); say2(n === 1 ? `${Nb.nameOf(r.from[0])} sent you a gift: ${$n(c)}.` : `${n} players sent you gifts: ${$n(c)}.`); } return r.likes;
+  }
+  /** Joining is the player's choice. The name is made of words from a list. */
+  async function signUp() {
+    let name = Nb.newName();
+    for (;;) {
+      const r = await card(`<div class="card joinup"><header class="end">${close}</header><div class="bigico">${TOWNS}</div><h2>Towns of other players</h2><p>Your company will be called</p><p class="reward">${Nb.nameOf(name)}</p><button class="go plain" data-v="2">Another name</button><p class="ask">Other players will see this name, your town and your level. They never see your real name, and there is no chat. You can stop at any time.</p><button class="go" data-v="1">Join with this name</button></div>`);
+      if (!r) return false; if (r === 2) { name = Nb.newName(); continue; }
+      const key = Nb.newKey(), got = await ask(() => Nb.join(key, name)); if (!got) return false; w.net = { ...got, key }; sent = ''; h.store(); return true;
+    }
+  }
+  async function neighbours() {
+    if (!nat.on || busy) return; if (!w.net && !(await signUp())) return; const net = w.net!; let likes = 0;
+    say2('Looking for towns…');
+    for (;;) {
+      const got = await ask(async () => { await share(); likes = await mail(); return Nb.list(net.key); }); if (!got) return; around = got;
+      const r = await card(`<div class="card list"><header><h2>Towns</h2>${close}</header><p class="ask">You are <b>${Nb.nameOf(net)}</b>. Your town has ${likes} ${likes === 1 ? 'like' : 'likes'}.</p>${around.map((t, i) => `<article class="land"><div class="pic2 own">${TOWNS}</div><div><b>${Nb.nameOf(t)}</b><p class="ask">${N.rankOf({ done: t.done } as N.Nation)}, level ${t.level}, ${t.likes} ${t.likes === 1 ? 'like' : 'likes'}</p></div><button class="go" data-v="${10 + i}">Visit</button></article>`).join('') || '<p>There are no other towns yet. You are one of the first! Others will find yours as soon as they join.</p>'}${around.length > 11 ? '<button class="go plain" data-v="2">Show other towns</button>' : ''}<button class="go plain" data-v="3">Stop sharing my town</button></div>`);
+      if (r === 2) continue; if (r === 3) { await stopSharing(); return; } if (r >= 10) await go(r - 10); return;
+    }
+  }
+  async function stopSharing() {
+    if ((await card(`<div class="card"><h2>Stop sharing?</h2><p>Your town, your likes and your company name are deleted for other players. Your own game stays as it is.</p><button class="go" data-v="1">Stop sharing</button><button class="go plain" data-v="0">Keep sharing</button></div>`)) !== 1) return;
+    if ((await ask(async () => { await Nb.leave(w.net!.key); return true; })) !== true) return; delete w.net; sent = ''; h.store(); say2('Other players cannot see your town any more.');
+  }
+  const guest = () => { const t = around[here]; return t && shownTown ? { nation: shownTown, name: Nb.nameOf(t), level: t.level, likes: t.likes, liked: t.liked, given: t.given } : null; }; let shownTown: N.Nation | null = null;
+  async function go(i: number) { const t = around[i], got = await ask(() => Nb.see(w.net!.key, t.id)); if (!got) return; here = i; shownTown = got; nat.look(guest()); }
+  async function visit(what: 'like' | 'gift' | 'next' | 'back') {
+    const t = around[here]; if (busy) return; if (what === 'back' || !t || !w.net) { shownTown = null; nat.look(null); return; } if (what === 'next') { await go((here + 1) % around.length); return; }
+    if (what === 'like') { const n = await ask(() => Nb.like(w.net!.key, t.id)); if (n === null) return; t.likes = n; t.liked = true; play.pop(2); }
+    else { const ok = await ask(() => Nb.gift(w.net!.key, t.id)); if (ok === null) return; t.given = true; if (ok) { play.coin(); gain(10); } nat.tip(ok ? `${Nb.nameOf(t)} will find your gift at the next visit.` : 'You have sent all your gifts for today. Come back tomorrow!'); }
+    if (nat.on && shownTown) nat.look(guest());
   }
   async function travel(i: number) {
     const l = (w.lands[i] ??= L.makeLand(i)); enter(l); if (w.met.includes(i)) return; w.met.push(i); const c = L.country(i);
@@ -85,8 +130,8 @@ export function makeJourney(h: JourneyHost) {
     for (;;) {
       const last = top() + (w.lands[top()] && L.finished(w.lands[top()]) ? 1 : 0), now = Date.now(); for (const l of Object.values(w.lands)) if (l !== land) { L.away(l, (now - l.seen) / 1000); l.seen = now; }
       const row = (i: number) => { const c = L.country(i), l = w.lands[i], ok = unlocked(i), here = land?.i === i, part = l ? Math.min(1, l.won / L.FINISH) : 0; return `<article class="land${here ? ' here' : ''}${ok ? '' : ' shut'}"><div class="pic2">${scenery(i)}</div><div><b>${L.title(i)}</b><p class="ask">${!ok ? `Finish ${i ? L.title(i - 1) : 'the first oil sale'} first` : l ? (L.finished(l) ? `Complete, ${l.won} contracts` : `${l.won} of ${L.FINISH} contracts`) : `${c.rock}. ${c.twist}`}</p>${l && !L.finished(l) ? `<div class="bar"><i style="width:${part * 100}%"></i></div>` : ''}${l && l.owed >= 10 ? `<button class="go small" data-v="${2000 + i}">Collect ${$n(l.owed)}</button>` : ''}</div>${here ? '<span class="tagg">You are here</span>' : ok ? `<button class="go" data-v="${1000 + i}">${l ? 'Visit' : 'Go'}</button>` : `<i class="lockk">${LOCK}</i>`}</article>`; };
-      const r = await card(`<div class="card list"><header><h2>World map</h2>${close}</header><article class="land${nat.on ? ' here' : ''}"><div class="pic2 own">${HOUSE}</div><div><b>Your own country</b><p class="ask">${N.rankOf(nation)}, ${N.people(nation).toLocaleString('en-US')} people</p></div>${nat.on ? '<span class="tagg">You are here</span>' : '<button class="go" data-v="997">Fly home</button>'}</article><article class="land${land || nat.on ? '' : ' here'}"><div class="pic2">${scenery(-1)}</div><div><b>Wildcat valley</b><p class="ask">Your first oil field</p></div>${land || nat.on ? '<button class="go" data-v="999">Visit</button>' : '<span class="tagg">You are here</span>'}</article>${Array.from({ length: last + 3 }, (_, i) => row(i)).join('')}<p class="ask">After each country comes another one. Finished countries pay you a share, also while you are away.</p><button class="go plain" data-v="998">All mini-games</button></div>`);
-      if (r >= 2000) { const l = w.lands[r - 2000]; h.save.money += Math.floor(l.owed); l.owed = 0; play.coin(); h.store(); continue; } if (r === 999) return goHome(); if (r === 997) return goNation(); if (r === 998) return room(); if (r >= 1000) return travel(r - 1000); return;
+      const athome = nat.on && !shownTown, r = await card(`<div class="card list"><header><h2>World map</h2>${close}</header><article class="land${athome ? ' here' : ''}"><div class="pic2 own">${HOUSE}</div><div><b>Your own country</b><p class="ask">${N.rankOf(nation)}, ${N.people(nation).toLocaleString('en-US')} people</p></div>${athome ? '<span class="tagg">You are here</span>' : '<button class="go" data-v="997">Fly home</button>'}</article><article class="land${land || nat.on ? '' : ' here'}"><div class="pic2">${scenery(-1)}</div><div><b>Wildcat valley</b><p class="ask">Your first oil field</p></div>${land || nat.on ? '<button class="go" data-v="999">Visit</button>' : '<span class="tagg">You are here</span>'}</article>${Nb.available ? `<article class="land"><div class="pic2 own">${TOWNS}</div><div><b>Towns of other players</b><p class="ask">Look around, like them and send gifts</p></div><button class="go" data-v="996">Visit</button></article>` : ''}${Array.from({ length: last + 3 }, (_, i) => row(i)).join('')}<p class="ask">After each country comes another one. Finished countries pay you a share, also while you are away.</p><button class="go plain" data-v="998">All mini-games</button></div>`);
+      if (r >= 2000) { const l = w.lands[r - 2000]; h.save.money += Math.floor(l.owed); l.owed = 0; play.coin(); h.store(); continue; } if (r === 999) return goHome(); if (r === 997) return goNation(); if (r === 996) { goNation(); return neighbours(); } if (r === 998) return room(); if (r >= 1000) return travel(r - 1000); return;
     }
   }
 
@@ -237,7 +282,7 @@ export function makeJourney(h: JourneyHost) {
   };
   /** The country that sends money while the player is at home. */
   const source = () => w.lands[w.last ?? 0] as L.Land | undefined, rate = (l: L.Land) => L.autoIncome(l) / 2 + L.royalty(l) / 60; let part = 0;
-  const nat = makeHomeland({ nation, money: () => h.save.money, pay, store() { L.goodName.bonus = N.bonus(nation); h.store(); }, gain, screen: h.screen, calm: h.calm, badge, rank, world: () => void world(), earn, prize: () => $n(most(game())), card, income: () => { const l = source(); return l && rate(l) > 0 ? { name: L.title(l.i), perMinute: L.about(rate(l) * 60) } : null; }, abroad: () => { const l = source(); if (l && !(L.finished(l) && !w.lands[l.i + 1])) enter(l); else void travel(l ? l.i + 1 : 0); }, busy: () => busy || gaming });
+  const nat = makeHomeland({ nation, money: () => h.save.money, pay, store() { L.goodName.bonus = N.bonus(nation); h.store(); }, gain, screen: h.screen, calm: h.calm, badge, rank, world: () => void world(), earn, prize: () => $n(most(game())), card, income: () => { const l = source(); return l && rate(l) > 0 ? { name: L.title(l.i), perMinute: L.about(rate(l) * 60) } : null; }, abroad: () => { const l = source(); if (l && !(L.finished(l) && !w.lands[l.i + 1])) enter(l); else void travel(l ? l.i + 1 : 0); }, busy: () => busy || gaming, neighbours: Nb.available ? () => void neighbours() : null, visit: (what) => void visit(what) });
   return {
     get scene() { return nat.on ? nat.scene : view.scene; }, badge, rank, gain, room, world, save: w, act: (k: string, id: string) => act[k]?.(id, root.getBoundingClientRect()),
     get on() { return !!land || nat.on; }, get busy() { return busy || gaming; }, get playing() { return gaming; }, get view() { return nat.on ? nat.view : b.view; }, earn, prize: () => $n(most(game())), goNation, /** For tests: how often things go wrong, and one accident at once. */ set chance(n: number) { chance = n; }, accident: (id = '') => { const l = land ?? source()!, a = A.ACCIDENTS.find((x) => x.id === id)!; return accident(l, l.plots.findIndex((p) => p.s === 2 && (!a.gas || p.p === 'gas')), a.at, id); }, get nation() { return nation; }, get land() { return land; }, get open() { return open(); }, get at() { return w.at; },
@@ -246,7 +291,7 @@ export function makeJourney(h: JourneyHost) {
     /** Level-ups are celebrated when nothing else is open. */
     party: () => void party(),
     tick(t: number, dt: number) {
-      if (nat.on) { nat.tick(t, dt); const l = source(); if (l) { crew(l, dt); /* Trouble abroad reaches the player at home by phone, less often */ if (!busy && !gaming && !nat.holding && (trouble += dt) > L.calm(l)) { trouble = 0; mishap(l); } l.seen = Date.now(); if ((part += rate(l) * dt) >= 1) { h.save.money += Math.floor(part); part %= 1; } } if ((saveIn -= dt) < 0) { saveIn = 5; h.store(); } return; }
+      if (nat.on) { nat.tick(t, dt); if (w.net && Nb.available && !busy && !gaming && !nat.holding && (netIn -= dt) < 0) { netIn = 30; void share().catch(() => 0); if (Date.now() - giftAt > 600000) { giftAt = Date.now(); void mail().catch(() => 0); } } const l = source(); if (l) { crew(l, dt); /* Trouble abroad reaches the player at home by phone, less often */ if (!busy && !gaming && !nat.holding && (trouble += dt) > L.calm(l)) { trouble = 0; mishap(l); } l.seen = Date.now(); if ((part += rate(l) * dt) >= 1) { h.save.money += Math.floor(part); part %= 1; } } if ((saveIn -= dt) < 0) { saveIn = 5; h.store(); } return; }
       const l = land; if (!l) return; clock += dt; L.run(l, dt); l.seen = Date.now(); view.tick(t, dt, h.calm, b.at); if ((saveIn -= dt) < 0) { saveIn = 5; h.store(); }
       if ((scan += dt) > 0.4) { scan = 0; automatic(l); }
       crew(l, dt);
