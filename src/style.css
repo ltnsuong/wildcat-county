@@ -191,3 +191,8 @@ ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; font-size
 @media (orientation: portrait) and (max-height: 680px) { #vale #nation .side { grid-template-columns: auto auto; } }
 @media (orientation: portrait) and (max-width: 440px) { #tools #full { display: none; } }
 @media (orientation: landscape) and (max-height: 560px) { #ride-list { grid-template-columns: 1fr 1fr; } }
+/* Mini games, always within reach of the thumb */
+.mini, #games { display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 5px 14px 5px 10px; border-radius: 15px; background: #fff; color: var(--ink); font-size: 16px; line-height: 1.1; white-space: nowrap; box-shadow: 0 3px 8px #0003; } .mini { justify-self: start; } .mini svg, #games svg { width: 34px; height: 25px; flex: none; } .mini i { font-style: normal; font-weight: 700; color: #17685f; } .quick { width: 100%; margin: 4px 0 12px; }
+#nation.guest .mini, .driving #games { display: none; }
+#games { position: absolute; left: 50%; translate: -50% 0; bottom: calc(24px + var(--b)); min-height: 50px; } @media (orientation: portrait) { #games { left: 58%; flex-direction: column; gap: 2px; padding: 7px 10px; font-size: 14px; } }
+@media (orientation: landscape) and (max-height: 560px) { .mini { position: fixed; left: calc(10px + var(--l)); bottom: calc(10px + var(--b)); } }

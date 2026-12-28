@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths: ['ios/**', 'src/**', 'index.html', 'capacitor.config.json', '.github/workflows/ios.yml']
   workflow_dispatch:
+concurrency: { group: ios, cancel-in-progress: true }
 permissions:
   contents: read
 jobs:

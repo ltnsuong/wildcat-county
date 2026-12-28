@@ -56,7 +56,7 @@ export function makeBuild(h: Host) {
     deal: (p) => { const o = g.order[p]; return makes(p) && o ? { need: o.need, have: Math.min(o.need, Math.floor(g.stock[p])), pay: worth(p, o.need), ask: PRODUCTS[p].asks[o.ask] } : null; },
     sell: (p) => sell(p),
     badge: () => trip.badge(), rank: () => trip.rank(),
-    act(what) { if (what === 'world') void trip.world(); else if (what === 'home') trip.goNation(); else if (what === 'pay') void payByGame(); else if (what === 'leave') enter(false); else if (what === 'steps') void steps(); else { const t = next(); if (t) void doTask(t); } },
+    act(what) { if (what === 'world') void trip.world(); else if (what === 'games') { if (!talking) void trip.room(); } else if (what === 'home') trip.goNation(); else if (what === 'pay') void payByGame(); else if (what === 'leave') enter(false); else if (what === 'steps') void steps(); else { const t = next(); if (t) void doTask(t); } },
   }, vale);
   const trip = makeJourney({ save: h.save, store: h.store, calm, screen: h.screen, toast: (t) => { if (inTown) town.tip(t); else h.toast(t); }, home: (on) => { if (on && !inTown) town.home(); enter(on); }, leave: () => enter(false),
     async card(html) { const e = $('#modal'); e.innerHTML = html; e.hidden = false; const r = await press('#modal'); e.hidden = true; return r; },
@@ -103,7 +103,9 @@ export function makeBuild(h: Host) {
   { const s = Math.min(7200, Math.max(0, Date.now() - g.seen) / 1000), n = Math.floor(KINDS.reduce((a, p) => a + (auto(p) ? pace(p) * worth(p, 1000) / 1000 : 0), 0) * s * 0.2); if (n >= 50) { h.save.money += n; away = n; } }
   vale.sync(g.done); vale.clients(wants()); produce(Math.min(36000, Math.max(0, Date.now() - g.seen) / 1000));
   return {
-    open: () => void open(), next, tasks: TASKS,
+    open: () => void open(), next,
+    /** From the walk through the field: back to the place where the player builds, with the games open. */
+    games() { if (talking) return; if (!g.intro) { void open(); return; } this.resume(); void trip.room(); }, tasks: TASKS,
     /** The next step, if you can pay for it, as a place in the world. */
     goal() { const t = next(); return t && g.intro && can(t) ? { x: stand(t).x, z: stand(t).z - (t.stand ? 0 : 11), name: t.title } : null; },
     /** Play goes on in the country where the player was last. */

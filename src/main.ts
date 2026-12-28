@@ -7,6 +7,7 @@ import type { JourneySave } from './journey';
 import { freshVale, makeBuild, type ValeSave } from './build';
 import * as E from './eng';
 import { JOBS, leakAt, swimmerAt, type JobDef, type Step } from './jobs';
+import { MINI } from './town';
 import { loggingTruck, person, pickup, type CarModel, type Person } from './models';
 import { makeWeather, SKIES, type Sky } from './weather';
 import { crewBoat, helicopter, SEA, seaState, waveAt } from './offshore';
@@ -92,6 +93,7 @@ const build = makeBuild({
   screen: onScreen,
   blocks: (x, z, dir) => [me(), ...mine].some((o) => { const f = (o.x - x) * dir; return f > 0 && f < 13 && Math.abs(o.z - z) < 2.6; }),
 });
+$('games').innerHTML = MINI.replace(/^<button[^>]*>|<i><\/i><\/button>$/g, ''); $('games').onclick = () => { if (!busy && playing) { audio.start(); if (hero.car && Math.abs(hero.car.v) > 4) { toast('Stop first, then play.'); return; } build.games(); } };
 $('valley').onclick = () => { if (!busy && playing) { audio.start(); build.open(); } };
 
 // ------------------------------------------------------------------ job marker

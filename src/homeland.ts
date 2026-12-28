@@ -10,7 +10,7 @@ import { Kit } from './models';
 import * as N from './nation';
 import { RIG } from './partners';
 import { COIN } from './portrait';
-import { ARROW, GLOBE, side } from './town';
+import { ARROW, GLOBE, MINI, side } from './town';
 import { flowers, leafy, windows } from './vale';
 
 const PALE = '#e9ecef', GLASS = '#8fd0ea', HUES = ['#d23c2e', '#1f7fc4', '#f0a01e', '#2f8f6b', '#8a5cf0', '#e0567a', '#17a0a8', '#8d5a4a'], PAINT = ['#e8413a', '#1f8fd0', '#ffc928', '#ffffff', '#2f8f6b', '#8a5cf0', '#f07a2b', '#5b6b7d'];
@@ -134,7 +134,7 @@ export const HOUSE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M9 22
 const CRANE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 44V8h28v5H17v31z" fill="#f0a01e"/><path d="M34 13v10" stroke="#46525e" stroke-width="3"/><path d="M26 23h16v11H26z" fill="#1f7fc4"/><path d="M5 40h38v5H5z" fill="#46525e"/></svg>', PLAY = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 13h20a12 12 0 0 1 12 14c-1 9-8 12-13 5H15C10 39 3 36 2 27a12 12 0 0 1 12-14z" fill="#8a5cf0"/><path d="M14 18v10M9 23h10" stroke="#fff" stroke-width="4"/><circle cx="33" cy="20" r="3" fill="#ffd23c"/><circle cx="37" cy="26" r="3" fill="#ff7a5c"/></svg>';
 
 export interface HomeHost {
-  nation: N.Nation; money(): number; pay(n: number): void; store(): void; gain(n: number): void; screen: Screen; calm: boolean; badge(): string; rank(): string; world(): void;
+  nation: N.Nation; money(): number; pay(n: number): void; store(): void; gain(n: number): void; screen: Screen; calm: boolean; badge(): string; rank(): string; world(): void; games(): void;
   /** One game for its prize. True when the money is enough afterwards. `prize`: what the next game pays. */
   earn(missing: number): Promise<boolean>; prize(): string; card(html: string): Promise<number>;
   /** Dollars per minute from the last country, and its name. */
@@ -152,7 +152,7 @@ export function makeHomeland(h: HomeHost) {
   /** The camera moves back while a building is in the hand, so that free places come into view. */
   let back = 1;
   let hand: Hand | null = null, picking = false, spots: ReturnType<typeof places> | null = null;
-  root.innerHTML = `<div class="pins"></div><header><button class="walk lv" data-do="level"></button><span class="chip" id="n-people">${PEOPLE}<b></b></span><span class="chip" id="n-coins">${COIN}<b></b></span><b class="where"></b></header>${side([['world', GLOBE, 'World'], ['decor', ICON.tree, 'Place'], ...(h.neighbours ? [['towns', PEOPLE.replace('class="ico"', ''), 'Towns'], ['field', RIG, 'Field']] as [string, string, string][] : [])])}<p class="b-tip" role="status"></p><footer><div class="stores"></div><div class="nowbar"></div></footer>`;
+  root.innerHTML = `<div class="pins"></div><header><button class="walk lv" data-do="level"></button><span class="chip" id="n-people">${PEOPLE}<b></b></span><span class="chip" id="n-coins">${COIN}<b></b></span><b class="where"></b></header>${side([['world', GLOBE, 'World'], ['decor', ICON.tree, 'Place'], ...(h.neighbours ? [['towns', PEOPLE.replace('class="ico"', ''), 'Towns'], ['field', RIG, 'Field']] as [string, string, string][] : [])])}<p class="b-tip" role="status"></p><footer><div class="stores"></div>${MINI}<div class="nowbar"></div></footer>`;
   const reach = () => Math.min(N.RINGS, 1 + Math.max(0, ...[N.hallOf(n), n.port, ...n.lots.map((l) => l.at)].map((c) => (c ? Math.max(Math.abs(c.i), Math.abs(c.j)) : 0))));
   const b = makeBoard(root, { screen: h.screen, calm: h.calm, origin: { x: 0, z: 0 }, dist: () => (innerWidth < innerHeight ? 66 : 54) * back, clamp(g) { const m = reach() * 20 + 6; g.x = Math.min(m, Math.max(-m, g.x)); g.z = Math.min(m + 12, Math.max(-m, g.z)); }, click: (k, id) => { if (!h.busy()) act(k, id); },
     ground(x, y) { if (h.busy() || guest) return; if (hand) { const w = under(x, y); aim(w.x, w.z); return; } if (picking) { picking = false; barKey = ''; return; }
@@ -225,7 +225,7 @@ export function makeHomeland(h: HomeHost) {
     if (id === 'put') { void putDown(); return; } if (id === 'done') { release(); return; } if (id === 'turn') { if (hand) { hand.turn = (hand.turn + (long(hand) ? 2 : 1)) % (isLot(hand) ? 4 : 8); view.holdAt(hand.x, hand.z, angle(hand), hand.ok, half(hand)); } return; }
     if (id === 'drop') { if (hand?.w === 'shift') n.extras.splice(hand.n, 1); else if (hand?.w === 'wild') (n.gone ??= []).push(hand.tree); else return; release(); h.store(); tip('Removed.'); return; } if (id === 'decor') { const was = picking; release(); picking = !was; return; } if (id.startsWith('pick-')) { startExtra(id.slice(5) as N.ExtraId); return; }
     if (hand || picking) release();
-    if (id === 'build') void make(plan()); else if (id === 'other') { idea++; const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'show') { const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'abroad') h.abroad(); else if (id === 'world') h.world(); else if (id === 'towns') h.neighbours?.(); else if (id === 'field') h.field(); else if (id === 'level') tip(h.rank());
+    if (id === 'build') void make(plan()); else if (id === 'other') { idea++; const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'show') { const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'abroad') h.abroad(); else if (id === 'world') h.world(); else if (id === 'games') h.games(); else if (id === 'towns') h.neighbours?.(); else if (id === 'field') h.field(); else if (id === 'level') tip(h.rank());
   }
   return {
     scene: view.scene, tip, /** Something is in the player's hand. */ get holding() { return !!hand || picking || !!guest; },
@@ -235,7 +235,7 @@ export function makeHomeland(h: HomeHost) {
     hide(v: boolean) { b.show(!v); },
     tick(t: number, dt: number) { view.tick(t, dt, h.calm, b.at); },
     draw(dt: number) {
-      if (!b.on) return; const far = hand && isLot(hand) ? Math.min(innerWidth < innerHeight ? 1.75 : 1.4, 0.95 + 0.2 * reach()) : 1; back = h.calm ? far : back + (far - back) * Math.min(1, dt * 5); b.begin(dt); b.text([['#n-coins b', $n(b.roll(h.money(), dt))], ['#n-people b', short(N.people(n))], ['.lv', h.badge()], ['.where', N.rankOf(n)]]);
+      if (!b.on) return; const far = hand && isLot(hand) ? Math.min(innerWidth < innerHeight ? 1.75 : 1.4, 0.95 + 0.2 * reach()) : 1; back = h.calm ? far : back + (far - back) * Math.min(1, dt * 5); b.begin(dt); b.text([['.mini i', `Win ${h.prize()}`], ['#n-coins b', $n(b.roll(h.money(), dt))], ['#n-people b', short(N.people(n))], ['.lv', h.badge()], ['.where', N.rankOf(n)]]);
       if (guest) {
         const g = guest; b.end(); b.hint(''); const key = ['guest', g.name, g.likes, g.liked, g.given].join('|'); if (key === barKey) return; barKey = key;
         q('.nowbar').innerHTML = `<div class="now hand"><div class="art">${HOUSE}</div><div><b>${g.name}</b><p>${N.rankOf(n)}, level ${g.level}, ${g.likes} ${g.likes === 1 ? 'like' : 'likes'}</p></div><div class="row"><button class="go plain" data-do="like"${g.liked ? ' disabled' : ''}>${g.liked ? 'Liked' : 'Like'}</button><button class="go plain" data-do="gift"${g.given ? ' disabled' : ''}>${g.given ? 'Gift sent' : 'Send a gift'}</button><button class="go" data-do="next">Next town</button></div></div><button class="go plain other" data-do="back">Go<br>home</button>`; return;

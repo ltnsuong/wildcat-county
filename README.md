@@ -93,4 +93,8 @@ Limits: the money on the phone is not checked, so a cheater can pay with money t
 
 **Travel.** Whoever leaves the valley on foot finds the pickup and the helicopter parked close by, and the Travel button puts the player into any of the four vehicles (`park` and `travel` in `src/main.ts`). Where there is no free ground, for example at sea, the vehicle waits at the camp and the player goes there, but not during a job against the clock. `tests/travel.cjs` tries it.
 
+**Mini games at any time.** The button at the bottom of the valley, of every country, of the player's own country and of the walk through the field opens the games. The large button there starts one at once, and each win pays its prize (`MINI` in `src/town.ts`, `room` in `src/journey.ts`). `tests/games.cjs` plays one in each place and checks the money.
+
+**iPhone app.** `ios/` holds the Xcode project; `ios/README.md` explains how to try it and how to send it to Apple.
+
 **On a phone.** A new player starts in the valley; the field on foot is behind "Walk", which explains its controls the first time (`#walk` in the address starts there, for the tests). Talks go on with a tap anywhere, locked buttons stay hidden until they work, and the views from above have a sound button. Countries show an arrow only for the suggestion, for what is not automatic yet and for the three cheapest upgrades; a tap on any well or building opens it as well. The clock of an accident stops while another app is in front. `node tests/phone.cjs <folder>` plays the first minute.
