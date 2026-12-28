@@ -16,8 +16,9 @@ import * as D from './duties';
 import * as Nb from './neighbours';
 import { makePartners, RIG, type Net } from './partners';
 import { ENDLESS, ENDLESS_IDS } from './more';
-import { COIN, portrait, STAR } from './portrait';
-import { ARROW, GLOBE, icon, MINI, side } from './town';
+import { COIN, STAR } from './portrait';
+import { portrait } from './photo';
+import { ARROW, CLIENTS, frame, GLOBE, goodsRow, icon } from './town';
 
 export interface JourneySave { xp: number; level: number; at: number; lands: Record<number, L.Land>; lv: Partial<Record<Endless, number>>; n: number; met: number[]; nation?: N.Nation; last?: number;
   /** Only for players who let others see their town: the key, and the name of the company. */
@@ -43,7 +44,7 @@ export function makeJourney(h: JourneyHost) {
   const v = h.save.vale, first = !h.save.world, w: JourneySave = (h.save.world ??= { xp: 0, level: 1, at: -1, lands: {}, lv: {}, n: 0, met: [] });
   if (first) { w.xp = 45 * Object.keys(v.done).length + 25 * (v.level - 1) + 60 * Object.keys(h.save.stars).length; w.level = L.levelOf(w.xp); }
   const root = document.querySelector<HTMLElement>('#land')!, view = makeAbroad(); const nation = N.settle((w.nation ??= N.freshNation())); L.goodName.bonus = N.bonus(nation); let mend = 0, scan = 0, land: L.Land | null = null, busy = false, gaming = false, trouble = 0, helped = 0, barKey = '', saveIn = 5, clock = 0;
-  root.innerHTML = `<div class="pins"></div><header><button class="walk lv" data-do="level"></button><span class="chip" id="l-coins">${COIN}<b></b></span><b class="where"></b></header>${side([['world', GLOBE, 'World'], ['home', HOUSE, 'Home']])}<p class="b-tip" role="status"></p><footer><div class="stores"></div>${MINI}<div class="nowbar"></div></footer>`;
+  root.innerHTML = frame(`<span class="chip" id="l-coins">${COIN}<b></b></span>`, [['world', GLOBE, 'World'], ['home', HOUSE, 'Home']], [['clients', CLIENTS, 'Clients']]);
   const b = makeBoard(root, { screen: h.screen, calm: h.calm, origin: { x: 0, z: 0 }, dist: () => (innerWidth < innerHeight ? 60 : 50), clamp(g) { g.x = Math.min(52, Math.max(-52, g.x)); g.z = Math.min(56, Math.max(-46, g.z)); }, click: (k, id, from) => { if (!busy) act[k]?.(id, from); },
     ground(x, y) { if (busy || !land) return; const l = land, far = (p: { x: number; z: number }) => { const s = h.screen(p.x, 1.5, p.z); return s.ok ? Math.hypot(s.x - x, s.y - y) : 999; }, all: [number, () => void][] = [[far(view.man.at), () => act.job('', new DOMRect())], ...l.plots.slice(0, l.areas * L.PER).map((_, k): [number, () => void] => [far(plotAt(k)), () => void plotSheet(k)])]; for (const id of Object.keys(l.b) as L.BuildId[]) all.push([far({ x: SITE[id][0], z: SITE[id][1] }), () => void buildSheet(id)]); const top = all.sort((p, q) => p[0] - q[0])[0]; if (top && top[0] < 46) top[1](); } });
   const { q, tip } = b, store = (g: L.Good) => q(`.store[data-p="${g}"]`), open = () => 'loading' in v.done, unlocked = (i: number) => open() && (i === 0 || (!!w.lands[i - 1] && L.finished(w.lands[i - 1]))), rich = (c: number) => h.save.money >= c, top = () => Math.max(0, ...Object.keys(w.lands).map(Number));
@@ -329,9 +330,9 @@ export function makeJourney(h: JourneyHost) {
       if (j) { const p = spotOf(l, j); if (!view.man.moving && !there) b.pin('job:go', 'must here', STEP[stop![1]], stop![2], p.x, 3, p.z); else if (left) b.pin('job:do', 'must here', `${WRENCH}<b>${left}</b>`, `${stop![2]}, ${left} more taps`, m.x, m.y, m.z); } else if (D.canWork(l) && clock > restJob) b.pin('job:new', 'spot new', `${HELMET}<b>Job</b>`, 'A job for you', m.x, m.y, m.z);
       b.end();
       const made = L.GOODS_LIST.filter((g) => L.makes(l, g)), say = j ? { art: STEP[stop![1]], title: stop![2], why: `Stop ${j.step + 1} of ${D.stopsOf(l, j.n).length}, ${placeName(l, stop![0])}. <b class="left"></b>`, go: view.man.moving ? 'On the<br>way' : left ? 'Work' : 'Go' } : shown && words(shown), now = [made.join(), mark, say?.title, say?.why, say?.go].join('|');
-      if (now !== barKey) { barKey = now; q('.stores').innerHTML = made.length ? `<button class="store" data-pin="store:clients" aria-label="Go to the clients"><svg viewBox="0 0 48 46" class="prod" aria-hidden="true"><circle cx="17" cy="14" r="8" fill="#7a3f8c"/><path d="M3 41c0-20 28-20 28 0z" fill="#7a3f8c"/><circle cx="34" cy="17" r="7" fill="#e8503a"/><path d="M27 41c0-6-1-11-3-14 10-5 21 0 21 14z" fill="#e8503a"/></svg><b>Clients</b></button>${made.map((g) => `<button class="store" data-p="${g}" data-pin="store:${g}" aria-label="${NAME[g][0]} in the tanks">${icon(g)}<b></b></button>`).join('')}` : '';
+      if (now !== barKey) { barKey = now; q('.stores').innerHTML = goodsRow(made.map((g) => ({ id: g, art: icon(g), name: NAME[g][0] }))); q('.side [data-pin]').hidden = !made.length;
         q('.nowbar').innerHTML = say ? `<div class="now idea"><button class="art" data-do="show" aria-label="Show the place">${say.art}</button><div><b>${say.title}</b><p>${say.why}</p></div><button class="go" data-do="${j ? 'job' : 'follow'}">${say.go}</button></div><button class="go plain other" data-do="${j ? 'stop' : 'other'}">${j ? 'Stop<br>job' : 'Other<br>idea'}</button>` : ''; if (say) b.bump(q('.idea .art')); }
-      b.text([['.mini i', `Win ${$n(most(game()))}`], ['#l-coins b', $n(b.roll(h.save.money, dt))], ['.lv', badge()], ['.idea .left', j ? (j.left > 0 ? `Bonus: ${Math.ceil(j.left)}s` : 'No bonus') : ''], ...made.map((g): [string, string] => [`.store[data-p="${g}"] b`, L.short(l.stock[g])])]);
+      b.text([['.mini i', `+${$n(most(game()))}`], ['#l-coins b', $n(b.roll(h.save.money, dt))], ['.lv', badge()], ['.idea .left', j ? (j.left > 0 ? `Bonus: ${Math.ceil(j.left)}s` : 'No bonus') : ''], ...made.map((g): [string, string] => [`.store[data-p="${g}"] b`, L.short(l.stock[g])])]);
       b.hint(!(helped & 1) && l.count.sales < 3 && l.plots.some((x) => x.s === 2 && x.lv < L.AUTO && x.ready > 9) ? 'Tap the goods at the well to collect them.' : '');
       const at0 = `${L.title(l.i)}${L.finished(l) ? '' : ` ${l.won}/${L.FINISH}`}`; if (q('.where').textContent !== at0) q('.where').textContent = at0;
     },

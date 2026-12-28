@@ -23,6 +23,8 @@ function tex(name: string, color = true) {
   return texs[name];
 }
 
+/** All pictures that were asked for are here. */
+export const ready = () => Object.values(texs).length > 0 && Object.values(texs).every((t) => (t.image as HTMLImageElement | undefined)?.complete);
 /** Joins parts that share a picture into one mesh. `lod` 0 is for close by, 1 for far away. */
 const shapes = new Map<string, T.BufferGeometry>();
 function shape(parts: string[], sex: number, lod: number) {

@@ -1,7 +1,8 @@
 /** The green valley: story, stars, clients and puzzles. It uses the county's own player, money and jobs. */
 import { CHAPTERS, INTRO, PEOPLE, PERKS, PRODUCTS, TASKS, type Line, type Perk, type Product, type Task, type Who } from './content';
 import { play, sound, wake } from './chime';
-import { COIN, PIECE_DEFS, portrait, STAR } from './portrait';
+import { COIN, PIECE_DEFS, STAR } from './portrait';
+import { portrait } from './photo';
 import { makeJourney, type JourneySave } from './journey';
 import { openPuzzle } from './puzzle';
 import { about } from './land';

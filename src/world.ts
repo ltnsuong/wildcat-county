@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { track } from './leaves';
+import { leafy, spruce } from './vale';
 import { groundMaterial, mirrorSky } from './surface';
 import { rng } from './eng';
 import type { Weather } from './weather';
@@ -84,7 +86,7 @@ export function lowDeck(x: number, z: number, reach: number): P2 | null {
 export type Box = Solid;
 /** Where the boat stops at each platform. */
 export const BERTH: Record<'delta' | 'echo', P2> = { delta: DELTA, echo: ECHO };
-export interface World { scene: T.Scene; boxes: Box[]; circles: Post[]; decks: Deck[]; moving: Moving[]; pumps: Record<string, ReturnType<typeof pumpjack>>; setTime(hour: number, focus: T.Vector3, wx: Weather, t: number): number; fire: T.Group; sun: T.DirectionalLight }
+export interface World { scene: T.Scene; boxes: Box[]; circles: Post[]; decks: Deck[]; moving: Moving[]; pumps: Record<string, ReturnType<typeof pumpjack>>; setTime(hour: number, focus: T.Vector3, wx: Weather, t: number, above?: boolean): number; fire: T.Group; sun: T.DirectionalLight }
 
 export function buildWorld(): World {
   const scene = new T.Scene(), boxes: Box[] = [], circles: World['circles'] = [], moving: Moving[] = [], r = rng(77);
@@ -98,7 +100,7 @@ export function buildWorld(): World {
     pos.setY(i, y);
     const v = 0.5 + 0.5 * Math.sin(x * 0.03 + Math.sin(z * 0.041) * 2);
     c.copy(sand).lerp(red, Math.min(1, v * 0.35 + Math.max(0, y - 5) * 0.04)).lerp(green, Math.max(0, Math.sin(x * 0.019 + 4) * Math.sin(z * 0.023)) * 0.5);
-    const e = edge(x - VALE.x, z - VALE.z); if (e < 26) { const k = Math.min(1, (26 - e) / 30) * (y < -0.2 ? 0.35 : 1), q = 0.5 + 0.5 * Math.sin(x * 0.09 + 2 * Math.sin(z * 0.07)); c.lerp(grass.set('#86b850').lerp(lush, q), k); }
+    const e = edge(x - VALE.x, z - VALE.z); if (e < 90) { const k = Math.min(1, (90 - e) / 84 - 0.05 + 0.12 * Math.sin(x * 0.05 + z * 0.03)) * (y < -0.2 ? 0.35 : 1), q = 0.5 + 0.5 * Math.sin(x * 0.09 + 2 * Math.sin(z * 0.07)); c.lerp(grass.set('#86b850').lerp(lush, q), k); }
     c.toArray(col, i * 3);
   }
   g.setAttribute('color', new T.BufferAttribute(col, 3)); g.computeVertexNormals();
@@ -108,7 +110,7 @@ export function buildWorld(): World {
   // Roads
   const strip = (road: (typeof ROADS)[number], y: number) => {
     const len = Math.hypot(road.b.x - road.a.x, road.b.z - road.a.z) + road.w, alongX = road.a.z === road.b.z;
-    const m = new T.Mesh(new T.PlaneGeometry(alongX ? len : road.w, alongX ? road.w : len).rotateX(-Math.PI / 2), groundMaterial(false, road.paved ? '#4d5056' : '#a98a63'));
+    const m = road.paved ? new T.Mesh(new T.PlaneGeometry(alongX ? len : road.w, alongX ? road.w : len).rotateX(-Math.PI / 2), groundMaterial(false, '#4d5056')) : new Kit().add(track(len, road.w), '#a98a63', [0, 0, 0], [0, alongX ? 0 : Math.PI / 2, 0]).mesh({ shadow: false });
     m.receiveShadow = true; m.position.set((road.a.x + road.b.x) / 2, y, (road.a.z + road.b.z) / 2); scene.add(m);
   };
   ROADS.filter((q) => !q.paved).forEach((q, i) => strip(q, 0.04 + i * 0.002));
@@ -122,7 +124,7 @@ export function buildWorld(): World {
   const scatter = (mesh: T.Mesh, spots: { x: number; z: number; y?: number; s?: number; turn?: number }[], shadow = false) => {
     const im = new T.InstancedMesh(mesh.geometry, mesh.material, spots.length);
     spots.forEach((p, i) => im.setMatrixAt(i, m4.compose(new T.Vector3(p.x, p.y ?? height(p.x, p.z), p.z), quat.setFromAxisAngle(Y, p.turn ?? 0), one.clone().multiplyScalar(p.s ?? 1))));
-    im.castShadow = shadow; im.receiveShadow = true; im.frustumCulled = false; scene.add(im);
+    im.castShadow = shadow; im.customDepthMaterial = mesh.customDepthMaterial; im.receiveShadow = true; im.frustumCulled = spots.length > 250; scene.add(im);
   };
   scatter(new Kit().box(3, 0.02, 0.22, '#f3e7b8').mesh(), dash.map(([x, z, along]) => ({ x, z, y: 0.115, turn: along ? 0 : Math.PI / 2 })));
   // Power poles beside the middle road
@@ -139,6 +141,10 @@ export function buildWorld(): World {
   const trees = many(90, 5, 0.9, 1.7), rocks = many(130, 4, 0.5, 2);
   scatter(tree().mesh(), trees, true); scatter(bush().mesh(), many(420, 2, 0.6, 1.5)); scatter(rock().mesh(), rocks, true);
   trees.forEach((q) => circles.push({ x: q.x, z: q.z, r: 0.35 * q.s })); rocks.filter((q) => q.s > 1).forEach((q) => circles.push({ x: q.x, z: q.z, r: 0.95 * q.s }));
+
+  // Woods on the slopes around the green valley, thick in some places and open in others
+  const woods = [360, 300].map((n, kind) => { const list: { x: number; z: number; s: number; turn: number }[] = []; for (let k = 0; k < 9000 && list.length < n; k++) { const x = VALE.x - 170 + r() * 370, z = VALE.z - 170 + r() * 250, e = edge(x - VALE.x, z - VALE.z), thick = Math.sin(x * 0.045 + kind) + Math.cos(z * 0.06 + x * 0.02); if (e < 5 || e > 88 || thick < e / 45 - 1.1 || clearance(x, z) < 6 || x < shore(z) + 20) continue; list.push({ x, z, s: 1 + r() * 1.2, turn: r() * 6.3 }); } return list; });
+  scatter(leafy(new Kit(), 0, 0, 1.1, '#4a7c3c').mesh(), woods[0], true); scatter(spruce().mesh(), woods[1], true); woods.flat().forEach((q) => circles.push({ x: q.x, z: q.z, r: 0.35 * q.s }));
 
   // Camp
   put(building(14, 3.6, 7, '#f1ead8', '#d23c2e'), 26, -22); wall(26, -22, 14, 7);
@@ -214,7 +220,7 @@ export function buildWorld(): World {
   const A = new T.Color(), B = new T.Color();
   /** Set light and sky for an hour of the day. Returns how dark it is, 0 to 1. */
   const grey = new T.Color('#8b98a5'), dust = new T.Color('#cf9458');
-  const setTime = (hour: number, focus: T.Vector3, wx: Weather, t: number) => {
+  const setTime = (hour: number, focus: T.Vector3, wx: Weather, t: number, above = false) => {
     const i = keys.findIndex((k) => k[0] > hour) - 1, a = keys[i], b = keys[i + 1], f = (hour - a[0]) / (b[0] - a[0]);
     const mix = (k: 1 | 2 | 3, out: T.Color) => out.copy(A.set(a[k])).lerp(B.set(b[k]), f);
     mix(1, uni.top.value); mix(2, uni.low.value); mix(3, sun.color);
@@ -222,6 +228,7 @@ export function buildWorld(): World {
     A.copy(grey).multiplyScalar(bright * (1.08 - 0.68 * W.dim)); uni.top.value.lerp(A, W.dim * 0.95); uni.low.value.lerp(A.multiplyScalar(1.12), W.dim * 0.9);
     A.copy(dust).multiplyScalar(Math.max(0.12, bright)); uni.low.value.lerp(A, W.sand * 0.95); uni.top.value.lerp(uni.low.value, thick * 0.85);
     for (const k of ['top', 'low'] as const) uni[k].value.lerp(A.set('#dfe6ff'), wx.flash * 0.45);
+    if (above) uni.low.value.lerp(A.set('#c3d9e4'), 0.8); // green country has clear, bluish air
     fog.color.copy(uni.low.value); fog.near = 160 * (W.far / 760) ** 1.6; fog.far = W.far; seaState.fogR.value.set(fog.near, fog.far);
     uni.cover.value = W.cover * (1 - thick * (1 - W.rain)); uni.day.value = Math.max(0.1, bright) * (1 - 0.48 * W.dim) + wx.flash * 0.5; uni.drift.value.x = t * 0.012; uni.drift.value.y = t * 0.006;
     sun.intensity = light * (1 - 0.72 * W.dim) + wx.flash * 1.6;

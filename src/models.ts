@@ -1,31 +1,41 @@
 import * as T from 'three';
 import { human, type Person, type Sex } from './human';
-import { builtMaterial, kindOf } from './surface';
+import { builtMaterial, kindOf, leafShadow } from './surface';
+import { crown, fronds, tuft, yard } from './leaves';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const flat = builtMaterial();
 const glow = new T.MeshBasicMaterial({ vertexColors: true });
 const UP = new T.Vector3(0, 1, 0);
 type V = [number, number, number];
+const MID = new T.Vector3(), HSL = { h: 0, s: 0, l: 0 };
+/** Sand and gravel, not asphalt or concrete. */
+const earthy = (c: string) => { new T.Color(c).getHSL(HSL, T.SRGBColorSpace); return HSL.s > 0.12 && HSL.l > (HSL.h > 0.2 ? 0.3 : 0.4) && HSL.h > 0.03 && HSL.h < 0.42; };
 
 /** Collects simple shapes and welds them into one mesh, so each model part is one draw call. */
 export class Kit {
   private parts: T.BufferGeometry[] = [];
+  private leaves = false;
   add(g: T.BufferGeometry, color: string, p: V = [0, 0, 0], r: V = [0, 0, 0]) {
-    // Round things are smooth, pyramids and boxes have edges. Tree tops get more corners, so that they are round
-    const kind = kindOf(g, color), par = (g as unknown as { parameters?: { radius?: number; detail?: number; radialSegments?: number } }).parameters; if (kind === 1 && g.type === 'IcosahedronGeometry' && par?.detail === 1 && !g.userData.own) g = new T.IcosahedronGeometry(par.radius, 2);
+    // Round things are smooth, pyramids and boxes have edges. Round green things are crowns: dark inside, leaves all over
+    const kind = kindOf(g, color), par = (g as unknown as { parameters?: { radialSegments?: number } }).parameters;
     const edged = !g.attributes.normal || (/Cone|Cylinder/.test(g.type) && (par?.radialSegments ?? 9) <= 6), n = g.index ? g.toNonIndexed() : g;
     n.deleteAttribute('uv');
     n.applyMatrix4(new T.Matrix4().compose(new T.Vector3(...p), new T.Quaternion().setFromEuler(new T.Euler(...r)), new T.Vector3(1, 1, 1)));
     const c = new T.Color(color), count = n.attributes.position.count, a = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) c.toArray(a, i * 3);
-    n.setAttribute('color', new T.BufferAttribute(a, 3));
-    n.setAttribute('kind', new T.BufferAttribute(new Float32Array(count).fill(kind), 1));
+    if (kind === 1) { this.card(crown(n, c, g.type === 'ConeGeometry')); n.boundingBox!.getCenter(MID); n.translate(-MID.x, -MID.y, -MID.z).scale(0.8, 0.82, 0.8).translate(MID.x, MID.y, MID.z); c.multiplyScalar(0.5); }
+    if (!n.attributes.color) { for (let i = 0; i < count; i++) c.toArray(a, i * 3); n.setAttribute('color', new T.BufferAttribute(a, 3)); }
+    if (!n.attributes.kind) { const k = new Float32Array(count * 3); for (let i = 0; i < count; i++) k[i * 3] = kind; n.setAttribute('kind', new T.BufferAttribute(k, 3)); }
     if (edged) n.computeVertexNormals();
     this.parts.push(n);
     return this;
   }
-  box(w: number, h: number, d: number, color: string, x = 0, y = 0, z = 0, r?: V) { return this.add(new T.BoxGeometry(w, h, d), color, [x, y, z], r); }
+  private card(g: T.BufferGeometry) { this.parts.push(g); this.leaves = true; return this; }
+  /** The crown of a palm. */
+  palm(x: number, y: number, z: number, len: number, n?: number, color?: string) { return this.card(fronds(x, y, z, len, n, color)); }
+  /** A tuft of grass. */
+  grass(size: number, color: string) { return this.card(tuft(size, color)); }
+  box(w: number, h: number, d: number, color: string, x = 0, y = 0, z = 0, r?: V) { return this.add(!r && h < 0.3 && y < 0.2 && Math.min(w, d) >= 5 && Math.max(w, d) < 60 && earthy(color) ? yard(w, h, d) : new T.BoxGeometry(w, h, d), color, [x, y, z], r); }
   cyl(r1: number, r2: number, h: number, color: string, x = 0, y = 0, z = 0, r?: V, seg = 14) { return this.add(new T.CylinderGeometry(r1, r2, h, seg), color, [x, y, z], r); }
   ball(radius: number, color: string, x = 0, y = 0, z = 0, half = false) { return this.add(new T.SphereGeometry(radius, 14, 10, 0, Math.PI * 2, 0, half ? Math.PI / 2 : Math.PI), color, [x, y, z]); }
   beam(a: V, b: V, t: number, color: string) {
@@ -35,7 +45,7 @@ export class Kit {
   }
   mesh(opts: { shadow?: boolean; glow?: boolean } = {}) {
     const m = new T.Mesh(mergeGeometries(this.parts), opts.glow ? glow : flat);
-    m.castShadow = opts.shadow ?? true; m.receiveShadow = !opts.glow;
+    m.castShadow = opts.shadow ?? true; m.receiveShadow = !opts.glow; if (this.leaves) m.customDepthMaterial = leafShadow;
     return m;
   }
 }

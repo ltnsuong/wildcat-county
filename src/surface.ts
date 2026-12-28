@@ -2,6 +2,7 @@
  *  Photos: Poly Haven (CC0). tools/ground/make.py makes `ground.json` from them. */
 import * as T from 'three';
 import art from './ground.json';
+import { leafArt } from './leaves';
 
 const N = 512, detail = { value: new T.DataTexture(new Uint8Array(N * N * 4).fill(128), N, N) as T.Texture };
 if (typeof Image !== 'undefined') { // Four grey pictures become the four channels of one texture
@@ -20,7 +21,7 @@ const HEAD = `uniform sampler2D tGrain; varying vec3 vW;
     float d = near > 0. ? dot(texture2D(tGrain, a), w) : .5, f = dot(texture2D(tGrain, b), w), m = dot(texture2D(tGrain, p / 61.), vec4(.5, .5, 0., 0.));
     slope = near > .02 ? vec2(dot(texture2D(tGrain, a + vec2(e, 0.)), w) - d, dot(texture2D(tGrain, a + vec2(0., e)), w) - d) * near * mix(7., 3.5, w.w) : vec2(0.);
     float k = 1. + (d - .5) * mix(.35, 1.5, near) * mix(1., .6, w.w) + (f - .5) * mix(1.1, .55, near) * mix(1., .5, w.w) + (m - .5) * 1.1 * (1. - w.w);
-    float l = dot(c, vec3(.3, .59, .11)); c = mix(vec3(l), c, mix(.74, .82, w.z)); c *= mix(vec3(1.), vec3(.66, .66, .5), w.z); c = mix(c, c * vec3(1.16, 1., .72), w.z * clamp((f + m - 1.) * 1.6 + .25, 0., 1.)); return c * max(k, .15);
+    float l = dot(c, vec3(.3, .59, .11)); c = mix(vec3(l), c, mix(.74, .82, w.z)); c *= mix(vec3(1.), vec3(.63, .57, .44), w.z); c = mix(c, c * vec3(1.3, 1.02, .7), w.z * clamp((f + m - 1.) * 2.6 + .35, 0., 1.)); return c * max(k, .15);
   }\n`;
 const world = (s: { vertexShader: string; fragmentShader: string; uniforms: Record<string, unknown> }, extra = '') => {
   s.uniforms.tGrain = detail;
@@ -43,34 +44,44 @@ export function groundMaterial(vertexColors = true, color = '#ffffff') {
   };
   return keyed(m, 'ground');
 }
-/** Everything that is built: `kind` 0 paint and stone, 1 leaves, 2 glass. */
+/** Only the outline of leaves: for shadows and for slow phones. */
+const CUT = `if (vKind.x > 3.5) { if (vKind.y > .5) discard; } else if (vKind.x > 2.5 && texture2D(tLeaf, vKind.yz).a < .4) discard;`;
+const leafCut = (s: { vertexShader: string; fragmentShader: string }) => { s.vertexShader = 'attribute vec3 kind; varying vec3 vKind;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = kind;'); s.fragmentShader = 'uniform sampler2D tLeaf; varying vec3 vKind;\n' + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + CUT); };
+export const leafShadow = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }); leafShadow.onBeforeCompile = (s) => { s.uniforms.tLeaf = leafArt; leafCut(s); }; leafShadow.customProgramCacheKey = () => 'leafshadow';
+/** Everything that is built, and trees. What `kind` means stands in leaves.ts. */
 export function builtMaterial() {
-  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04, envMapIntensity: 1 });
+  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.04, envMapIntensity: 1, side: T.DoubleSide, shadowSide: T.BackSide });
   m.onBeforeCompile = (s) => {
-    if (plain) return; world(s, 'attribute float kind; varying float vKind; varying vec3 vUp;'); s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = kind;').replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+    s.uniforms.tLeaf = leafArt; if (plain) { leafCut(s); return; } world(s, 'attribute vec3 kind; varying vec3 vKind; varying vec3 vUp;'); s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvKind = kind;').replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
       vUp = objectNormal;
       #ifdef USE_INSTANCING
         vUp = mat3(instanceMatrix) * vUp;
       #endif
       vUp = normalize(mat3(modelMatrix) * vUp);`);
-    s.fragmentShader = 'varying float vKind; varying vec3 vUp;\n' + HEAD + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-      vec2 slope = vec2(0.); float leaf = step(.5, vKind) * step(vKind, 1.5), glass = step(1.5, vKind), dist = length(vViewPosition), clump = 0.; vec3 lump = vec3(0.);
-      if (leaf > .5) {
-        vec4 la = grain(vW, .11), lb = grain(vW.yzx, .43); float b = clamp(lb.z * 1.5 - .25, 0., 1.), c = clamp(lb.y * 1.6 - .3, 0., 1.); lump = vec3(lb.x, la.z, lb.w) + la.xyx - 1.; clump = la.y * .45 + la.z * .25 + b * .3; float edge = abs(dot(normalize(vNormal), normalize(vViewPosition)));
-        if (b * .55 + c * .45 > .3 + edge * 1.5) discard; float l = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(vec3(l), diffuseColor.rgb, .74) * mix(.3, 1.45, smoothstep(.2, .78, clump)) * vec3(1.06, 1., .72) * (.62 + .38 * clamp(vUp.y + .55, 0., 1.));
-      } else if (glass < .5) {
+    s.fragmentShader = 'uniform sampler2D tLeaf; varying vec3 vKind; varying vec3 vUp;\n' + HEAD + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 slope = vec2(0.); float card = step(2.5, vKind.x) * step(vKind.x, 3.5), leaf = max(card, step(.5, vKind.x) * step(vKind.x, 1.5)), glass = step(1.5, vKind.x) * step(vKind.x, 2.5), dist = length(vViewPosition);
+      if (card > .5) {
+        vec4 pic = texture2D(tLeaf, vKind.yz); if (pic.a < mix(.5, .26, smoothstep(12., 90., dist))) discard;
+        float l = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(vec3(l), diffuseColor.rgb, .82) * mix(vec3(.3, .36, .2), vec3(1.75, 1.6, 1.), pic.r) * (.66 + .34 * clamp(vUp.y + .5, 0., 1.));
+      } else if (leaf > .5) diffuseColor.rgb *= .8;
+      else if (glass < .5) {
+        if (vKind.x > 3.5 && vKind.y * 1.15 > grain(vW, .37).x * .75 + grain(vW, .09).y * .55) discard;
+        if (vKind.x > 3.5) diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .59, .11))), diffuseColor.rgb, .8) * vec3(.74, .7, .66);
         if (vUp.y > .92 && vW.y < .7 && vW.y > -.6) diffuseColor.rgb = earth(diffuseColor.rgb, vW.xz, dist, slope);
-        else { vec4 wq = grain(vW, .19); float q = wq.y, r = wq.x; float l = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(vec3(l), diffuseColor.rgb, .86) * (.8 + .2 * q + .12 * r) * mix(.78, 1., smoothstep(0., .9, vW.y + .25 * r)); }
+        else { // paint is never as bright as in a drawing: less colour the stronger it is, and dust and rain on it
+          vec4 wq = grain(vW, .19); float q = wq.y, r = wq.x, top = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), low = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)), sat = (top - low) / (top + .001), l = dot(diffuseColor.rgb, vec3(.3, .59, .11));
+          diffuseColor.rgb = mix(vec3(l), diffuseColor.rgb, 1. - .36 * sat) * (.76 + .2 * q + .14 * r) * mix(.7, 1., smoothstep(0., 1.1, vW.y + .3 * r)) * mix(1., .86, smoothstep(.75, 1., l)); }
       }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, .95, leaf), .07, glass);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, .55, glass);')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal = normalize(normal - (viewMatrix * vec4(slope.x, 0., slope.y, 0.)).xyz);
-        if (leaf > .5) normal = normalize(normal + (viewMatrix * vec4(lump, 0.)).xyz * 1.1);`);
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(roughnessFactor, .92, leaf), .07, glass);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, .55, glass);')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nif (card > .5) normal = normalize(vNormal); normal = normalize(normal - (viewMatrix * vec4(slope.x, 0., slope.y, 0.)).xyz);`);
   };
   return keyed(m, 'built');
 }
 const GLASS = new Set(['#29404e', '#8fd0ea', '#9fd4e8', '#8fd3ea', '#bfe4f2', '#7fc4de']), C = new T.Color(), H = { h: 0, s: 0, l: 0 };
+/** Flat crowns of acacias, and woods on a slope. */
+const CROWNS = new Set(['#6f8a3a', '#839c46', '#8faa4e', '#5a9a55', '#4f7a5a']);
 /** What a part is made of, told by its shape and colour: round green things are leaves. */
-export const kindOf = (g: T.BufferGeometry, color: string) => { if (GLASS.has(color.toLowerCase())) return 2; if (!/Sphere|Icosa|Cone|Dodeca/.test(g.type)) return 0; C.set(color).getHSL(H, T.SRGBColorSpace); return H.h > 0.17 && H.h < 0.45 && H.s > 0.14 && H.l < 0.62 ? 1 : 0; };
+export const kindOf = (g: T.BufferGeometry, color: string) => { if (GLASS.has(color.toLowerCase())) return 2; if (g.type === 'CylinderGeometry') return CROWNS.has(color.toLowerCase()) ? 1 : 0; if (!/Sphere|Icosa|Cone|Dodeca/.test(g.type)) return 0; C.set(color).getHSL(H, T.SRGBColorSpace); return H.h > 0.17 && H.h < 0.45 && H.s > 0.14 && H.l < 0.62 ? 1 : 0; };
 
 /** Light from the whole sky, for reflections. One picture for all worlds. */
 let sky: T.Texture | null = null;

@@ -7,7 +7,7 @@ import { fence, flowers, leafy, roof } from './vale';
 const WHITE = '#f4f8fa', STEEL = '#6c7884', WOOD = '#a9713f';
 const shape: Record<ExtraId, (k: Kit) => Kit> = {
   tree: (k) => leafy(k, 0, 0, 1.25),
-  palm(k) { k.beam([0, 0, 0], [0.5, 4.6, 0], 0.34, '#9a7248'); for (let i = 0; i < 7; i++) k.beam([0.5, 4.6, 0], [0.5 + Math.cos(i * 0.9) * 2, 3.9, Math.sin(i * 0.9) * 2], 0.42, i % 2 ? '#3f9b4a' : '#52b35a'); return k; },
+  palm: (k) => k.cyl(0.13, 0.2, 2.4, '#7d6650', 0.1, 1.2, 0, [0, 0, -0.08]).cyl(0.11, 0.14, 2.4, '#8a7058', 0.4, 3.5, 0, [0, 0, -0.16]).palm(0.6, 4.6, 0, 2.6),
   flowers(k) { k.cyl(1.1, 1.2, 0.2, '#8a6a44', 0, 0.1, 0); flowers(k, 0, 0, 16, 0.95, 7); return k; },
   bench: (k) => k.box(2, 0.14, 0.6, WOOD, 0, 0.6, 0).box(2, 0.55, 0.12, WOOD, 0, 1, -0.3).box(0.14, 0.6, 0.55, STEEL, -0.8, 0.3, 0).box(0.14, 0.6, 0.55, STEEL, 0.8, 0.3, 0),
   lamp: (k) => k.cyl(0.09, 0.14, 4.2, '#46525e', 0, 2.1, 0).beam([0, 4.1, 0], [0, 4.4, 0.9], 0.12, '#46525e').ball(0.34, '#ffe27a', 0, 4.25, 0.9),
@@ -28,7 +28,7 @@ export function makeGarden(scene: T.Scene) {
   return (list: { k: ExtraId; x: number; z: number; turn: number }[], hide = -1) => {
     for (const k of EXTRA_IDS) {
       const mine = list.filter((e, i) => e.k === k && i !== hide); let m = sets.get(k); if (!mine.length) { if (m) m.count = 0; continue; }
-      if (!m || m.instanceMatrix.count < mine.length) { const one = m ?? thing(k); m?.removeFromParent(); m = new T.InstancedMesh(one.geometry, one.material, Math.ceil(mine.length * 1.5) + 4); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); sets.set(k, m); }
+      if (!m || m.instanceMatrix.count < mine.length) { const one = m ?? thing(k); m?.removeFromParent(); m = new T.InstancedMesh(one.geometry, one.material, Math.ceil(mine.length * 1.5) + 4); m.customDepthMaterial = one.customDepthMaterial; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; scene.add(m); sets.set(k, m); }
       mine.forEach((e, i) => m!.setMatrixAt(i, M.compose(P.set(e.x, 0.06, e.z), Q.setFromAxisAngle(UP, (e.turn * Math.PI) / 4), ONE))); m.count = mine.length; m.instanceMatrix.needsUpdate = true;
     }
   };

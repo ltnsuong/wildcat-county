@@ -12,8 +12,8 @@ import { Kit } from './models';
 import * as N from './nation';
 import { RIG } from './partners';
 import { COIN } from './portrait';
-import { ARROW, GLOBE, MINI, side } from './town';
-import { flowers, leafy, windows } from './vale';
+import { ARROW, frame, GLOBE } from './town';
+import { flowers, leafy, meadow, windows } from './vale';
 
 const PALE = '#e9ecef', GLASS = '#8fd0ea', HUES = ['#d23c2e', '#1f7fc4', '#f0a01e', '#2f8f6b', '#8a5cf0', '#e0567a', '#17a0a8', '#8d5a4a'], PAINT = ['#e8413a', '#1f8fd0', '#ffc928', '#ffffff', '#2f8f6b', '#8a5cf0', '#f07a2b', '#5b6b7d'];
 type Obj = T.Object3D & { userData: { tick?: (t: number, dt: number) => void } };
@@ -90,8 +90,8 @@ function makeScene() {
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), far = Math.max(0, Math.hypot(x, z) - 160), hill = Math.min(1, far / 70) * (14 + 10 * Math.sin(x * 0.045) * Math.cos(z * 0.05)); p.setY(i, hill - 0.03); C.copy(A).lerp(B, 0.5 + 0.25 * Math.sin(x * 0.08) + 0.25 * Math.sin(z * 0.07 + x * 0.03)).lerp(H, Math.min(1, hill / 12)); C.toArray(col, i * 3); }
     g.setAttribute('color', new T.BufferAttribute(col, 3)); g.computeVertexNormals(); const land = new T.Mesh(g, groundMaterial()); land.receiveShadow = true; scene.add(land);
     // Every free block is a little wood until something is built there; beyond the grid the woods go on
-    N.CELLS.forEach((c, k) => { const w = N.cellAt(c); for (let i = 0; i < 3; i++) trees.push({ x: w.x + (r() - 0.5) * 15, z: w.z + (r() - 0.5) * 14, s: 0.8 + r() * 0.8, cell: k }); }); for (let i = 0; i < 6; i++) trees.push({ x: N.AIRPORT.x + (r() - 0.5) * 60, z: N.AIRPORT.z + (r() - 0.5) * 12, s: 1, cell: -1 }); for (let i = 0; i < 260; i++) { const a = r() * 6.283, d = 125 + r() * 45; trees.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s: 1 + r(), cell: -2 }); }
-    const one = leafy(new Kit(), 0, 0, 1.1).mesh(); wood = new T.InstancedMesh(one.geometry, one.material, trees.length); wood.castShadow = true; wood.frustumCulled = false; scene.add(wood);
+    N.CELLS.forEach((c, k) => { const w = N.cellAt(c); for (let i = 0; i < 3; i++) trees.push({ x: w.x + (r() - 0.5) * 15, z: w.z + (r() - 0.5) * 14, s: 0.8 + r() * 0.8, cell: k }); }); for (let i = 0; i < 6; i++) trees.push({ x: N.AIRPORT.x + (r() - 0.5) * 60, z: N.AIRPORT.z + (r() - 0.5) * 12, s: 1, cell: -1 }); for (let i = 0; i < 520; i++) { const a = r() * 6.283, d = 122 + r() * 60; if (Math.sin(a * 9) + Math.cos(d * 0.13 + a * 4) < -0.55) continue; trees.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s: 1 + r(), cell: -2 }); }
+    const one = leafy(new Kit(), 0, 0, 1.1).mesh(); wood = new T.InstancedMesh(one.geometry, one.material, trees.length); wood.castShadow = true; wood.customDepthMaterial = one.customDepthMaterial; wood.frustumCulled = false; scene.add(wood); scene.add(meadow(1100, r, (x, z) => Math.hypot(x, z) > 34, 120, -110, 220, '#76a045'));
     const car = new Kit().box(1.5, 0.7, 3.1, '#ffffff', 0, 0.65, 0).box(1.3, 0.6, 1.6, '#29404e', 0, 1.25, -0.2).box(1.2, 0.12, 1.4, '#ffffff', 0, 1.6, -0.2).box(1.7, 0.45, 0.6, '#22262c', 0, 0.3, 1).box(1.7, 0.45, 0.6, '#22262c', 0, 0.3, -1).mesh(); fleet = new T.InstancedMesh(car.geometry, car.material, 70); fleet.castShadow = true; fleet.frustumCulled = false; for (let i = 0; i < 70; i++) fleet.setColorAt(i, new T.Color(PAINT[(i * 5) % 8])); fleet.count = 0; scene.add(fleet);
   }
   const stepOf = (n: N.Nation) => (N.toNext(n) ? [4, 10, 20, 36, 60, 100, 170].filter((x) => n.done >= x).length : 7);
@@ -154,7 +154,8 @@ export function makeHomeland(h: HomeHost) {
   /** The camera moves back while a building is in the hand, so that free places come into view. */
   let back = 1;
   let hand: Hand | null = null, picking = false, spots: ReturnType<typeof places> | null = null;
-  root.innerHTML = `<div class="pins"></div><header><button class="walk lv" data-do="level"></button><span class="chip" id="n-people">${PEOPLE}<b></b></span><span class="chip" id="n-coins">${COIN}<b></b></span><b class="where"></b></header>${side([['world', GLOBE, 'World'], ['decor', ICON.tree, 'Place'], ...(h.neighbours ? [['towns', PEOPLE.replace('class="ico"', ''), 'Towns'], ['field', RIG, 'Field']] as [string, string, string][] : [])])}<p class="b-tip" role="status"></p><footer><div class="stores"></div>${MINI}<div class="nowbar"></div></footer>`;
+  const others: [string, string, string][] = h.neighbours ? [['towns', PEOPLE.replace('class="ico"', ''), 'Towns'], ['field', RIG, 'Field']] : [];
+  root.innerHTML = frame(`<span class="chip" id="n-people">${PEOPLE}<b></b></span><span class="chip" id="n-coins">${COIN}<b></b></span>`, [['world', GLOBE, 'World'], ['decor', ICON.tree, 'Place']], others);
   const reach = () => Math.min(N.RINGS, 1 + Math.max(0, ...[N.hallOf(n), n.port, ...n.lots.map((l) => l.at)].map((c) => (c ? Math.max(Math.abs(c.i), Math.abs(c.j)) : 0))));
   const b = makeBoard(root, { screen: h.screen, calm: h.calm, origin: { x: 0, z: 0 }, dist: () => (innerWidth < innerHeight ? 66 : 54) * back, clamp(g) { const m = reach() * 20 + 6; g.x = Math.min(m, Math.max(-m, g.x)); g.z = Math.min(m + 12, Math.max(-m, g.z)); }, click: (k, id) => { if (!h.busy()) act(k, id); },
     ground(x, y) { if (h.busy() || guest) return; if (hand) { const w = under(x, y); aim(w.x, w.z); return; } if (picking) { picking = false; barKey = ''; return; }
@@ -237,7 +238,7 @@ export function makeHomeland(h: HomeHost) {
     hide(v: boolean) { b.show(!v); },
     tick(t: number, dt: number) { view.tick(t, dt, h.calm, b.at); },
     draw(dt: number) {
-      if (!b.on) return; const far = hand && isLot(hand) ? Math.min(innerWidth < innerHeight ? 1.75 : 1.4, 0.95 + 0.2 * reach()) : 1; back = h.calm ? far : back + (far - back) * Math.min(1, dt * 5); b.begin(dt); b.text([['.mini i', `Win ${h.prize()}`], ['#n-coins b', $n(b.roll(h.money(), dt))], ['#n-people b', short(N.people(n))], ['.lv', h.badge()], ['.where', N.rankOf(n)]]);
+      if (!b.on) return; const far = hand && isLot(hand) ? Math.min(innerWidth < innerHeight ? 1.75 : 1.4, 0.95 + 0.2 * reach()) : 1; back = h.calm ? far : back + (far - back) * Math.min(1, dt * 5); b.begin(dt); b.text([['.mini i', `+${h.prize()}`], ['#n-coins b', $n(b.roll(h.money(), dt))], ['#n-people b', short(N.people(n))], ['.lv', h.badge()], ['.where', N.rankOf(n)]]);
       if (guest) {
         const g = guest; b.end(); b.hint(''); const key = ['guest', g.name, g.likes, g.liked, g.given].join('|'); if (key === barKey) return; barKey = key;
         q('.nowbar').innerHTML = `<div class="now hand"><div class="art">${HOUSE}</div><div><b>${g.name}</b><p>${N.rankOf(n)}, level ${g.level}, ${g.likes} ${g.likes === 1 ? 'like' : 'likes'}</p></div><div class="row"><button class="go plain" data-do="like"${g.liked ? ' disabled' : ''}>${g.liked ? 'Liked' : 'Like'}</button><button class="go plain" data-do="gift"${g.given ? ' disabled' : ''}>${g.given ? 'Gift sent' : 'Send a gift'}</button><button class="go" data-do="next">Next town</button></div></div><button class="go plain other" data-do="back">Go<br>home</button>`; return;

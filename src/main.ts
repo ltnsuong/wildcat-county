@@ -7,7 +7,8 @@ import type { JourneySave } from './journey';
 import { freshVale, makeBuild, type ValeSave } from './build';
 import * as E from './eng';
 import { JOBS, leakAt, swimmerAt, type JobDef, type Step } from './jobs';
-import { MINI } from './town';
+import { TOOLS } from './town';
+import { photograph } from './photo';
 import { pickShadows } from './shadows';
 import { makeFilm } from './film';
 import { makeStage } from './stage';
@@ -103,7 +104,7 @@ const build = makeBuild({ fly: (t) => { if (still) return; cut(0.8, t.evening ? 
   screen: onScreen,
   blocks: (x, z, dir) => [me(), ...mine].some((o) => { const f = (o.x - x) * dir; return f > 0 && f < 13 && Math.abs(o.z - z) < 2.6; }),
 });
-$('games').innerHTML = MINI.replace(/^<button[^>]*>|<i><\/i><\/button>$/g, ''); $('games').onclick = () => { if (!busy && playing) { audio.start(); if (hero.car && Math.abs(hero.car.v) > 4) { toast('Stop first, then play.'); return; } build.games(); } };
+for (const k of ['valley', 'travel', 'jobs', 'games'] as const) $(k).innerHTML = TOOLS[k]; $('games').onclick = () => { if (!busy && playing) { audio.start(); if (hero.car && Math.abs(hero.car.v) > 4) { toast('Stop first, then play.'); return; } build.games(); } };
 $('valley').onclick = () => { if (!busy && playing) { audio.start(); build.open(); } };
 
 // ------------------------------------------------------------------ job marker
@@ -465,7 +466,7 @@ function placeCamera(dt: number) {
     camera.position.copy(eye); camera.lookAt(PLACES.rig.x, 15, PLACES.rig.z); return;
   }
   if (build.view) { // the story looks down on the valley
-    const v = build.view, k = v.d * (innerWidth < innerHeight ? 0.56 : 0.47) * (1 + 1.15 * dive * dive * dive), now = dive > 0 ? 1 : Math.min(1, dt * (build.town ? 11 : 3.5)); dive = Math.max(0, dive - dt / 1.9); /* after a flight the camera comes down from the clouds */ eye.lerp(new T.Vector3(v.x, k * 1.36, v.z + k * 1.48), now); aim.lerp(new T.Vector3(v.x, 2, v.z), now); camera.position.copy(eye); camera.lookAt(aim); return;
+    const v = build.view, k = v.d * (innerWidth < innerHeight ? 0.56 : 0.47) * (1 + 1.15 * dive * dive * dive), now = dive > 0 ? 1 : Math.min(1, dt * (build.town ? 11 : 3.5)); dive = Math.max(0, dive - dt / 1.9); /* after a flight the camera comes down from the clouds */ eye.lerp(new T.Vector3(v.x, k * 1.2, v.z + k * 1.62), now); aim.lerp(new T.Vector3(v.x, 2, v.z), now); camera.position.copy(eye); camera.lookAt(aim); return;
   }
   const c = hero.car, target = new T.Vector3(me().x, (c ? c.y : hero.y) + (c ? 2 : 1.6), me().z), dist = c ? c.m.length * (c === heli ? 2 : 1.4) + 4.2 + Math.abs(c.v) * 0.05 : 4.6;
   const cp = Math.cos(look.pitch), dir = new T.Vector3(Math.sin(look.yaw) * cp, Math.sin(look.pitch), Math.cos(look.yaw) * cp);
@@ -523,16 +524,17 @@ function tick(now: number) {
   if (document.hidden) return; if (build.puzzle) { if (playing) audio.music('game'); return; }
   if (!busy) simulate(dt);
   if (film.on) { film.tick(raw, innerWidth / innerHeight); if (film.on) { stage.draw(film.scene, film.camera, raw); frame++; return; } cut(1, '#f4f9ff'); dive = 1; shown = place(); }
+  if (frame % 5 === 0) photograph(renderer);
   if (maker.on) { maker.tick(dt, innerWidth, innerHeight); stage.draw(maker.scene, maker.camera, raw); frame++; return; }
   // Any other change of place gets a short wipe
   if (shown !== place()) { if (shown) { cut(); eye.setY(9999); } shown = place(); if (build.view) dive = Math.max(dive, still ? 0.001 : 0.55); }
   placeCamera(dt); if (build.town) { camera.updateMatrixWorld(); build.draw(dt); }
-  dark = world.setTime(build.town ? 10.5 : save.hour, new T.Vector3(me().x, Math.max(0, hero.y), me().z).lerp(new T.Vector3(PLACES.rig.x, 0, PLACES.rig.z), playing ? 0 : 1).lerp(new T.Vector3(build.view?.x ?? 0, 0, build.view?.z ?? 0), build.view ? 1 : 0), wx, clock);
+  dark = world.setTime(build.town ? 10.5 : save.hour, new T.Vector3(me().x, Math.max(0, hero.y), me().z).lerp(new T.Vector3(PLACES.rig.x, 0, PLACES.rig.z), playing ? 0 : 1).lerp(new T.Vector3(build.view?.x ?? 0, 0, build.view?.z ?? 0), build.view ? 1 : 0), wx, clock, build.town);
   const c = hero.car; lamp.intensity = c ? dark * 160 : 0; if (c) { lamp.position.set(c.x + Math.sin(c.h) * 3, c.y + 1.4, c.z + Math.cos(c.h) * 3); lamp.target.position.set(c.x + Math.sin(c.h) * 20, c.y, c.z + Math.cos(c.h) * 20); }
   if (frame % 2 === 0) { hud(); if (playing) drawMap(); }
   // Keep it smooth on slower phones: lower the resolution first, then drop shadows. Must come before drawing, because resizing clears the screen.
   if (frame > 60 && !busy) { slow = raw > 0.034 ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 50) { slow = 0; if (ratio > 1.3) { ratio -= 0.3; resize(); } else if (stage.lower()) { /* simpler drawing */ } else if (ratio > 0.8) { ratio = Math.max(0.75, ratio - 0.3); resize(); } else if (world.sun.castShadow) world.sun.castShadow = false; else simpler(); } }
-  if (!busy || frame % 6 === 0) stage.draw(build.abroad ?? scene, camera, raw, build.view ? 0.9 : 0);
+  if (!busy || frame % 6 === 0) stage.draw(build.abroad ?? scene, camera, raw, build.view ? 0.3 : 0);
   frame++;
   if (playing && frame % 40 === 0) { if (build.trip.on) audio.music(...tuneAt()); else audio.music(build.on ? 'valley' : me().x < -330 ? 'sea' : 'field'); }
   if (now > saveAt) { saveAt = now + 5000; if (playing) store(); }

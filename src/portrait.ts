@@ -1,6 +1,6 @@
 import type { Who } from './content';
 /** Hand-drawn style character busts, as SVG. */
-export function portrait(who: Who): string {
+export function drawn(who: Who): string {
   const c = {
     priya: { skin: '#b57a50', shade: '#965f3a', hair: '#2b1a17', coat: '#2f8f6b', shirt: '#fff6e3', brow: '#22130f', hat: '' },
     omar: { skin: '#a06a46', shade: '#825233', hair: '#1f1a1a', coat: '#f07a2b', shirt: '#33414f', brow: '#1f1a1a', hat: '#ffcf33' },
