@@ -91,4 +91,6 @@ Limits: the money on the phone is not checked, so a cheater can pay with money t
 
 **Website.** https://ltnsuong.github.io/wildcat-county/ is served by GitHub Pages from the branch `gh-pages`, which holds only `index.html` (the file `dist/index.html` after `npm run build`) and `.nojekyll`. To update the site, build, copy the file to that branch and push it.
 
+**Travel.** Whoever leaves the valley on foot finds the pickup and the helicopter parked close by, and the Travel button puts the player into any of the four vehicles (`park` and `travel` in `src/main.ts`). Where there is no free ground, for example at sea, the vehicle waits at the camp and the player goes there, but not during a job against the clock. `tests/travel.cjs` tries it.
+
 **On a phone.** A new player starts in the valley; the field on foot is behind "Walk", which explains its controls the first time (`#walk` in the address starts there, for the tests). Talks go on with a tap anywhere, locked buttons stay hidden until they work, and the views from above have a sound button. Countries show an arrow only for the suggestion, for what is not automatic yet and for the three cheapest upgrades; a tap on any well or building opens it as well. The clock of an accident stops while another app is in front. `node tests/phone.cjs <folder>` plays the first minute.

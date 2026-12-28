@@ -195,9 +195,36 @@ function ride() {
   } else { const n = closeCar(); if (n) { hero.car = n; look.idle = 9; audio.bump(); } }
 }
 $('act').onclick = act; $('ride').onclick = ride;
+/** Parks a vehicle on free, flat ground close to the player, in view if possible. False when there is no room, for example at sea. */
+function park(c: Car): boolean {
+  const o = me(), y = floorAt(o.x, o.z, hero.car?.y ?? hero.y), wide = c.m.radius + (c === heli ? 3 : 0.8), ahead = Math.PI + look.yaw; if (y < SEA + 0.3 || y > height(o.x, o.z) + 1) return false;
+  for (let d = c.m.length + (c === heli ? 9 : 5); d < 60; d += 3) for (const turn of [0.35, -0.35, 0.8, -0.8, 1.3, -1.3, 1.9, -1.9, 2.5, -2.5, 3.1]) {
+    const x = o.x + Math.sin(ahead + turn) * d, z = o.z + Math.cos(ahead + turn) * d, h = -Math.PI / 2, line = [-1, -0.5, 0, 0.5, 1].map((k) => ({ x: x + Math.sin(h) * k * c.m.length, z: z + Math.cos(h) * k * c.m.length }));
+    if (line.some((p) => p.x < WEST + 5 || p.x > HALF - 5 || Math.abs(p.z) > HALF - 5 || onRoad(p.x, p.z) || onRoad(p.x, p.z + wide) || onRoad(p.x, p.z - wide) || blocked(p.x, p.z, wide, y) || Math.abs(floorAt(p.x, p.z, y) - y) > 0.8 || [...mine, ...traffic].some((v) => v !== c && far(v, p) < v.m.length + wide) || people.some((n) => far(n, p) < wide + 1))) continue;
+    Object.assign(c, { x, z, h, y: floorAt(x, z, y), v: 0, vx: 0, vz: 0, vy: 0, steer: 0, pitch: 0, roll: 0 }); return true;
+  }
+  return false;
+}
+const CAMP: [Car, number, number][] = [[truck, 14, -2], [logger, 46, -4], [heli, PAD.x, PAD.z]];
+/** One tap, and the player sits in the chosen vehicle. */
+function travel(c: Car) {
+  $('rides').hidden = true; if (busy || c === hero.car) return; const now = hero.car;
+  if (now === heli && !landed()) { toast('Land the helicopter first.'); return; } if (now && Math.abs(now.v) > 4) { toast('Slow down first.'); return; }
+  const near = c !== boat && ((!now && gap(c) < 3.5 && Math.abs(c.y - hero.y) < 3) || park(c));
+  if (!near) { if (job?.def.limit) { toast('This job runs against the clock. You have to get there yourself.'); return; } const home = CAMP.find((q) => q[0] === c); if (home) Object.assign(c, { x: home[1], z: home[2], y: 0, h: -Math.PI / 2, v: 0, vx: 0, vz: 0, vy: 0 }); else dockBoat(); toast(c === boat ? 'You are in the crew boat at the pier.' : `The ${c.name} waited at the camp. You are there now.`); }
+  if (now) now.v = 0; hero.car = c; hero.x = c.x; hero.z = c.z; look.idle = 9; look.yaw = c.h + Math.PI; audio.bump();
+  if (near) toast(c === heli ? 'Hold Up to take off. The left thumb steers.' : 'Hold Gas to drive. The left thumb steers.');
+}
+const RIDES: [Car, string, string][] = [[truck, 'Pickup', 'Fast on every road'], [heli, 'Helicopter', 'Flies everywhere, also to the platform'], [logger, 'Logging truck', 'Measures wells'], [boat, 'Crew boat', 'Waits at the pier and goes to the platform']];
+function openRides() {
+  if (busy || build.on || !playing) return; const list = $('ride-list'); list.replaceChildren();
+  for (const [c, name, text] of RIDES) { const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.className = 'job'; b.disabled = c === hero.car; b.innerHTML = '<span><strong></strong><small></small></span>'; b.querySelector('strong')!.textContent = name; b.querySelector('small')!.textContent = c === hero.car ? 'You are in it now' : text; b.onclick = () => { audio.tap(); travel(c); }; li.append(b); list.append(li); }
+  stopInput(); $('rides').hidden = false;
+}
+$('travel').onclick = openRides; $('rides-close').onclick = () => { $('rides').hidden = true; };
 
 // ------------------------------------------------------------------ menus
-const menuOpen = () => !$('menu').hidden || !$('win').hidden;
+const menuOpen = () => !$('menu').hidden || !$('win').hidden || !$('rides').hidden;
 function openJobs() {
   if (busy || build.on) return;
   const list = $('job-list'); list.replaceChildren();
@@ -229,10 +256,12 @@ $('play').onclick = async () => { if (!ours) { const old = kept() ?? (await seco
 /** The field on foot. The first time, it explains the controls and starts the first job. */
 let shownHow = false;
 const walk = () => {
+  // The pickup and the helicopter wait where the player walks, not at the far camp
+  if (!hero.car) for (const c of [truck, heli]) if (far(c, hero) > 45) park(c);
   if (!done() && !job) startJob(JOBS[0]);
   if (shownHow) return;
   shownHow = true;
-  const how = matchMedia('(pointer: coarse)').matches ? 'Your left thumb moves, your right thumb looks around. It is best with the phone on its side. Tap Valley to go back.' : 'W A S D to move or drive, drag to look, F to get in or out, E to act, Space to jump, J for jobs.';
+  const how = matchMedia('(pointer: coarse)').matches ? 'Your left thumb moves, your right thumb looks around. Tap Travel for the pickup, the helicopter or the boat. It is best with the phone on its side. Tap Valley to go back.' : 'W A S D to move or drive, drag to look, F to get in or out, E to act, Space to jump, J for jobs.';
   setTimeout(() => toast(how, 'Dana', 8000), job ? 5200 : 0);
 };
 // Two buttons that all views from above share
@@ -454,7 +483,7 @@ function hud() {
   const t = goal(), dist = t ? Math.round(far(t, me())) : 0;
   let text = s ? s.text : playing ? (build.goal() ? `Valley: ${build.goal()!.name}` : 'Free time. Explore, or tap Jobs or Valley.') : '';
   if (s && s.need === 'foot' && c && !s.hidden && far(s.at, c) < 25) text = 'Get out and continue on foot';
-  const wanted = s && NEEDS[s.need]; if (wanted && c !== wanted) text = { pickup: 'Get in the orange pickup', logger: 'Get in the white and blue logging truck', boat: 'Get in the crew boat at the harbour pier', heli: 'Get in the helicopter by the camp', traffic: '' }[wanted.id];
+  const wanted = s && NEEDS[s.need]; if (wanted && c !== wanted) text = { pickup: 'Get in the orange pickup', logger: 'Get in the white and blue logging truck', boat: 'Get in the crew boat at the harbour pier', heli: 'Get in the helicopter', traffic: '' }[wanted.id];
   if (s?.action && c && c === wanted && far(s.at, c) < s.r && Math.abs(c.v) > 3) text = 'Slow down';
   setText('goal', text); setText('dist', t && dist > 6 ? `${dist} m` : '');
   const left = job?.def.limit && !job.late ? Math.max(0, Math.ceil(job.def.limit - job.time)) : null; setText('timer', left === null ? '' : `${left} s`);
