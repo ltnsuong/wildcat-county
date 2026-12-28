@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { RIPPLES } from './surface';
 import { at, Kit, type CarModel, type Moving } from './models';
 
 /** Sea level. The land around the roads is at 0. */
@@ -155,10 +156,10 @@ export function water(sky: { top: T.IUniform; low: T.IUniform; dir: T.IUniform; 
     fragmentShader: `precision highp float; uniform vec3 top, low, dir, disc; uniform vec2 fogR; varying vec3 w; varying float crest; ${swell}
       float hs(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float ns(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hs(i), hs(i + vec2(1,0)), f.x), mix(hs(i + vec2(0,1)), hs(i + vec2(1,1)), f.x), f.y); }
-      vec2 g(vec2 p, vec2 k, float s){ return k * cos(dot(p, k) + time * s); }
+      ${RIPPLES}
       void main(){
         vec3 v = cameraPosition - w; float d = length(v); v /= d; float rough = 1. + amp * .9;
-        vec2 p = w.xz, n = .04 * (g(p, vec2(.21,.13), .9) + g(p, vec2(-.17,.29), 1.1)) + .06 * (g(p, vec2(.71,-.43), 1.7) + g(p, vec2(.37,.93), 1.9)) * smoothstep(420., 40., d) + .035 * (g(p, vec2(2.1,1.3), 2.6) + g(p, vec2(-1.7,2.4), 3.1)) * smoothstep(90., 10., d);
+        vec2 p = w.xz, n = ripples(p, time, d) * .115;
         n = n * rough + swell(p).xy;
         vec3 N = normalize(vec3(-n.x, 1., -n.y));
         float day = clamp(dot(top, vec3(.5)), .1, 1.);

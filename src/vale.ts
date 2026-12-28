@@ -2,6 +2,7 @@ import * as T from 'three';
 import { makeCrowd, makePiles, market } from './crowd';
 import { TASKS, type Product } from './content';
 import { rng } from './match';
+import { flowOn, waterMaterial } from './surface';
 import { bridgeY, edge, riverW, riverX, setBridge, VALE } from './valeland';
 import { SEA, waveAt, wellheadPlatform, type Deck, type Post, type Solid } from './offshore';
 import { at, Kit, person, pumpjack, rig, type Person } from './models';
@@ -160,7 +161,7 @@ export function buildVale(world: { scene: T.Scene; boxes: Solid[]; circles: Post
   world.boxes.push(solid([-9, -47, 26, 10, 12]), ...TOWN.map(([x, z]) => solid([x, z, 5.8, 4.9, 5])));
   // River: a flat strip. The ground hides whatever lies outside the bed.
   const pts: number[] = [], idx: number[] = []; for (let i = 0; i <= 36; i++) { const z = -72 + i * 4, x = riverX(z), w = Math.max(0, riverW(z) + 3); pts.push(x - w, -0.5, z, x + w, -0.5, z); if (i) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); } }
-  const rg = new T.BufferGeometry(); rg.setAttribute('position', new T.Float32BufferAttribute(pts, 3)); rg.setIndex(idx); rg.computeVertexNormals(); const river = new T.Mesh(rg, new T.MeshLambertMaterial({ color: '#2f9fcb', side: T.DoubleSide })); river.receiveShadow = true; scene.add(river);
+  const rg = new T.BufferGeometry(); rg.setAttribute('position', new T.Float32BufferAttribute(pts, 3)); rg.setIndex(idx); rg.computeVertexNormals(); const river = new T.Mesh(rg, waterMaterial('#1d5f6b')); river.receiveShadow = true; scene.add(river);
   const glints = new T.InstancedMesh(new T.PlaneGeometry(0.16, 1.5).rotateX(-Math.PI / 2), new T.MeshLambertMaterial({ color: '#bdeaf5' }), 60); glints.frustumCulled = false; scene.add(glints);
   // Trees away from all sites
   const r = rng(12), sites: V[] = [...ITEMS.filter((i) => i.x || i.z).map((i): V => [i.x, i.z, 14]), [0, -6, 17], [14, -14, 12], [70, 8, 12], [80, 10, 9], [72, 28, 9], [81, 30, 9], [70, 42, 9], [80, 44, 9], [-16, 14, 13], [36, -5, 9], [14, 36, 15], [-24, 24, 16], ...SOURCES.map((q): V => [q.x, q.z, 6])];
@@ -203,7 +204,7 @@ export function buildVale(world: { scene: T.Scene; boxes: Solid[]; circles: Post
     },
     /** `stop` tells a vehicle that something stands in front of it. */
     tick(t: number, dt: number, calm: boolean, stop: (x: number, z: number, dir: number) => boolean) {
-      for (let i = 0; i < 60; i++) { const f = ((t * 0.02 + i * 0.618) % 1), z = -58 + f * 112, x = riverX(z) + Math.sin(i * 12.9) * Math.max(0, riverW(z) - 1); glints.setMatrixAt(i, M4.makeScale(1, 1, Math.max(0.001, Math.sin(f * Math.PI))).setPosition(x, -0.46, z)); } glints.instanceMatrix.needsUpdate = true;
+      flowOn(t); for (let i = 0; i < 60; i++) { const f = ((t * 0.02 + i * 0.618) % 1), z = -58 + f * 112, x = riverX(z) + Math.sin(i * 12.9) * Math.max(0, riverW(z) - 1); glints.setMatrixAt(i, M4.makeScale(1, 1, Math.max(0.001, Math.sin(f * Math.PI))).setPosition(x, -0.46, z)); } glints.instanceMatrix.needsUpdate = true;
       for (const it of ITEMS) it.obj?.userData.tick?.(t, dt);
       for (let i = pops.length - 1; i >= 0; i--) { const q = pops[i]; q.t += dt * (calm ? 9 : 1.5); const k = Math.min(1, Math.max(0, q.t)), e = k === 1 ? 1 : 1 + 2 ** (-9 * k) * Math.sin((k * 9 - 0.75) * 2.1) * -1; q.o.scale.set(q.s, Math.max(0.001, q.s * (k <= 0 ? 0 : e)), q.s); if (k === 1) pops.splice(i, 1); }
       puff.forEach((q, i) => { q.life -= dt; q.x += q.vx * dt; q.z += q.vz * dt; q.y += dt * 1.8; const s = q.life > 0 ? 1.8 * Math.min(1, q.life * 2) : 0; puffs.setMatrixAt(i, M4.makeScale(s, s, s).setPosition(q.x, q.y, q.z)); }); puffs.instanceMatrix.needsUpdate = true;

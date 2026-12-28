@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { groundMaterial, mirrorSky } from './surface';
 import { rng } from './eng';
 import type { Weather } from './weather';
 import { buoy, flame, gulls, seaState, waveAt, helipad, pier, production, SEA, tanker, water, wellheadPlatform, type Deck, type Post, type Solid } from './offshore';
@@ -85,22 +86,13 @@ export type Box = Solid;
 export const BERTH: Record<'delta' | 'echo', P2> = { delta: DELTA, echo: ECHO };
 export interface World { scene: T.Scene; boxes: Box[]; circles: Post[]; decks: Deck[]; moving: Moving[]; pumps: Record<string, ReturnType<typeof pumpjack>>; setTime(hour: number, focus: T.Vector3, wx: Weather, t: number): number; fire: T.Group; sun: T.DirectionalLight }
 
-function speckle() {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d')!, r = rng(5);
-  g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 900; i++) { const v = 185 + r() * 70; g.fillStyle = `rgb(${v},${v},${v})`; const s = 1 + r() * 3; g.fillRect(r() * 128, r() * 128, s, s); }
-  const t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(210, 210); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
-  return t;
-}
-
 export function buildWorld(): World {
   const scene = new T.Scene(), boxes: Box[] = [], circles: World['circles'] = [], moving: Moving[] = [], r = rng(77);
   const put = (o: T.Object3D, x: number, z: number, turn = 0) => { o.position.set(x, 0, z); o.rotation.y = turn; scene.add(o); return o; };
   const wall = (x: number, z: number, w: number, d: number, h = 4) => boxes.push({ x, z, hx: w / 2, hz: d / 2, h });
 
   // Ground
-  const size = 1400, n = 250, g = new T.PlaneGeometry(size, size, n, n).rotateX(-Math.PI / 2), pos = g.attributes.position, col = new Float32Array(pos.count * 3), c = new T.Color(), sand = new T.Color('#dba868'), red = new T.Color('#c07d4b'), green = new T.Color('#a8a058'), grass = new T.Color(), lush = new T.Color('#9cc65c');
+  const size = 1400, n = 250, g = new T.PlaneGeometry(size, size, n, n).rotateX(-Math.PI / 2), pos = g.attributes.position, col = new Float32Array(pos.count * 3), c = new T.Color(), sand = new T.Color('#d6b587'), red = new T.Color('#bd8a5f'), green = new T.Color('#a19a62'), grass = new T.Color(), lush = new T.Color('#9cc65c');
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i), y = height(x, z);
     pos.setY(i, y);
@@ -110,13 +102,13 @@ export function buildWorld(): World {
     c.toArray(col, i * 3);
   }
   g.setAttribute('color', new T.BufferAttribute(col, 3)); g.computeVertexNormals();
-  const ground = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, map: speckle() }));
+  const ground = new T.Mesh(g, groundMaterial());
   ground.receiveShadow = true; scene.add(ground);
 
   // Roads
   const strip = (road: (typeof ROADS)[number], y: number) => {
     const len = Math.hypot(road.b.x - road.a.x, road.b.z - road.a.z) + road.w, alongX = road.a.z === road.b.z;
-    const m = new T.Mesh(new T.PlaneGeometry(alongX ? len : road.w, alongX ? road.w : len).rotateX(-Math.PI / 2), new T.MeshLambertMaterial({ color: road.paved ? '#555a63' : '#b98a58' }));
+    const m = new T.Mesh(new T.PlaneGeometry(alongX ? len : road.w, alongX ? road.w : len).rotateX(-Math.PI / 2), groundMaterial(false, road.paved ? '#4d5056' : '#a98a63'));
     m.receiveShadow = true; m.position.set((road.a.x + road.b.x) / 2, y, (road.a.z + road.b.z) / 2); scene.add(m);
   };
   ROADS.filter((q) => !q.paved).forEach((q, i) => strip(q, 0.04 + i * 0.002));
@@ -238,7 +230,7 @@ export function buildWorld(): World {
     uni.disc.value.copy(sun.color).multiplyScalar((day ? 0.8 : 0.25) * (1 - W.dim) * (1 - W.sand * 0.7));
     sun.position.copy(focus).addScaledVector(uni.dir.value, 130); sun.target.position.copy(focus);
     sky.color.copy(uni.top.value).lerp(A.set('#ffffff'), 0.45); sky.intensity = (0.75 + sun.intensity * 0.35) * (1 - 0.22 * W.dim);
-    dome.position.copy(focus);
+    mirrorSky(scene, 0.42 * bright * (1 - 0.4 * W.dim)); dome.position.copy(focus);
     return Math.min(1, Math.max(0, (1.9 - sun.intensity + wx.flash * 1.6) / 1.2, W.far < 200 ? 0.5 : 0));
   };
   return { scene, boxes, circles, decks, moving, pumps, setTime, sun, fire };

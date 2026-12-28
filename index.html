@@ -41,7 +41,7 @@
 <div id="title">
   <h1>Wildcat County</h1>
   <p>Find oil and gas, sell them around the world, and build your own country with the money. You start with a green valley and your first client.</p>
-  <button id="play" type="button" class="btn main big">Play</button>
+  <div class="row"><button id="play" type="button" class="btn main big">Play</button><button id="mylook" type="button" class="btn big" hidden>My character</button></div>
   <p class="keys">Plays with one hand, and saves by itself.</p>
 </div>
 <div id="menu" class="shade" hidden><section class="panel" role="dialog" aria-modal="true" aria-label="Jobs"><h2>Jobs</h2><ul id="job-list"></ul>
@@ -62,6 +62,8 @@
     <div id="sheet" class="veil" hidden></div>
   </section>
 </div>
+<div id="maker" hidden></div>
+<div id="film" hidden aria-live="polite"></div>
 <p id="loading">Building the oil field…</p>
 <script type="module" src="/src/main.ts"></script>
 </body>

@@ -15,7 +15,7 @@ const sql = (q, vars = {}) => execFileSync('psql', ['-qAtX', '-v', 'ON_ERROR_STO
       catch (e) { return r.fulfill({ status: 400, headers, contentType: 'application/json', body: JSON.stringify({ message: /ERROR: +(.*)/.exec(String(e.stderr))?.[1] ?? 'broken' }) }); }
     });
     await p.addInitScript((money) => { if (localStorage.getItem('wildcat-county/save')) return; const done = {}; 'camp licence hiregeo geology seismic logs model hiredrill pad explore test appraise wells hireops separator inject tanks loading'.split(' ').forEach((k) => (done[k] = 0)); localStorage.setItem('wildcat-county/save', JSON.stringify({ money, stars: {}, runs: {}, hour: 9, sky: 'clear', muted: true, vale: { stars: 9, level: 5, done, stock: { oil: 50 }, order: {}, seen: Date.now(), intro: true } })); }, cash);
-    await p.goto('file://' + require('path').resolve(__dirname, '../dist/index.html') + hash); await wait(p, 700); await p.tap('#play'); await wait(p, 500); await p.tap('#town [data-do=home]'); await wait(p, 900); return p;
+    await p.goto('file://' + require('path').resolve(__dirname, '../dist/index.html') + hash); await wait(p, 700); await require('./ready.cjs')(p); await wait(p, 500); await p.tap('#town [data-do=home]'); await wait(p, 900); return p;
   }
   const tap = async (p, v) => { await p.tap(`#modal [data-v="${v}"]`); await wait(p, 350); }, news = async (p, k) => { for (let i = 0; i < 4 && !(await p.isVisible('#modal .venture')) && (await p.isVisible('#modal .card')); i++) { if (k && !i) await shot(p, k); await p.tap('#modal .go'); await wait(p, 300); } };
   const payAll = async (p, k) => { await p.locator('#modal .what .pays .go').last().tap(); await wait(p, 400); await news(p, k); };

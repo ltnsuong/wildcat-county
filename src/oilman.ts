@@ -1,6 +1,8 @@
 /** The oilman seen from above: he walks, drives his pickup on land and takes a boat between the platforms. */
 import * as T from 'three';
-import { Kit, person, pickup } from './models';
+import { human } from './human';
+import { self } from './me';
+import { Kit, pickup } from './models';
 
 type P = { x: number; z: number };
 export const SPEED = 25;
@@ -18,9 +20,10 @@ export function way(a: P, b: P): P[] {
 }
 export const secondsTo = (a: P, b: P) => { let s = 0, c = a; for (const q of way(a, b)) { s += Math.hypot(q.x - c.x, q.z - c.z); c = q; } return s / SPEED; };
 export function makeOilman(scene: T.Object3D) {
-  const man = person('#f26b2b', '#d9a47c', '#ffcf33'), car = pickup('#f26b2b', '#c94f17'), boat = new T.Group(), box = new Kit().box(0.5, 0.36, 0.4, '#c98f4e', 0, 0, 0).box(0.52, 0.08, 0.12, '#f7e3c0', 0, 0.05, 0).mesh(), ring = new T.Mesh(new T.RingGeometry(1.5, 1.9, 28).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffd23c', transparent: true, opacity: 0.9 }));
+  const man = human(self.now.look), car = pickup('#f26b2b', '#c94f17'), boat = new T.Group(), box = new Kit().box(0.5, 0.36, 0.4, '#c98f4e', 0, 0, 0).box(0.52, 0.08, 0.12, '#f7e3c0', 0, 0.05, 0).mesh(), ring = new T.Mesh(new T.RingGeometry(1.5, 1.9, 28).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffd23c', transparent: true, opacity: 0.9 }));
   boat.add(new Kit().box(1.7, 0.7, 4, '#f26b2b', 0, 0.35, -0.4).add(new T.ConeGeometry(0.86, 1.7, 4), '#f26b2b', [0, 0.35, 2.4], [Math.PI / 2, 0.785, 0]).box(1.4, 0.1, 3.6, '#f7e3c0', 0, 0.72, -0.4).box(1.2, 0.8, 0.9, '#ffffff', 0, 1.1, 0.7).box(0.6, 0.7, 0.4, '#30343f', 0, 0.7, -2.5).mesh());
   box.position.set(0, 1.12, 0.42); man.root.add(box); box.visible = false; man.root.scale.setScalar(2.5); car.root.scale.setScalar(1.15); boat.scale.setScalar(1.25); ring.position.y = 0.2; scene.add(man.root, car.root, boat, ring);
+  self.on.push((l) => man.dress!(l));
   let path: P[] = [], done: (() => void) | null = null, h = Math.PI / 2, ph = 0, sea = false, act = 0; const at = { x: 0, z: 0 }, last = { car: { x: 0, z: 0, h: 0 } };
   const wet = (z: number) => sea && z < SHORE;
   return {

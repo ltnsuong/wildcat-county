@@ -1,5 +1,7 @@
 /** A country seen from above: its land or sea, the plots, the plants and the city. Drawn as its own small world. */
 import * as T from 'three';
+import { flowOn, groundMaterial, mirrorSky, waterMaterial } from './surface';
+import { clouds, drift, shine } from './air';
 import { makeCrowd, makePiles, market, type Looks } from './crowd';
 import { AREAS, type BuildId, country, type Good, GOODS_LIST, type Land, PER, pileCap, plantCap, roundOf } from './land';
 import { stopsOf, type Place, type Task } from './duties';
@@ -65,8 +67,9 @@ const LOOKS: Looks[] = [
 
 export function makeAbroad() {
   const scene = new T.Scene(), sun = new T.DirectionalLight('#fff4dc', 2.5), sky = new T.HemisphereLight('#dff1ff', '#b99a72', 1.6), base = new T.Group(), M = new T.Matrix4(); scene.add(base, sun, sun.target, sky);
-  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06; Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 260 });
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06; Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 260 });
   const crowd = makeCrowd(scene, MARKET, GOODS_LIST, {}), piles = makePiles(scene), man = makeOilman(scene), now = new Map<string, { key: string; o: Obj }>(), pops: { o: T.Object3D; t: number }[] = []; let sea = false, bits: T.InstancedMesh | null = null, truck: T.Object3D | null = null, ship: T.Object3D | null = null, trip = -1, smoke: T.Mesh[] = [], flames: T.Mesh[] = [], burning = -1, seen: Land | null = null;
+  const shade = clouds(400, 330); scene.add(shade); let light: T.Mesh | null = null;
   const drop = (o: T.Object3D) => { o.removeFromParent(); o.traverse((m) => (m as T.Mesh).geometry?.dispose()); };
   const put = (id: string, key: string, x: number, z: number, build: () => Obj, pop: boolean) => { const c = now.get(id); if (c?.key === key) return; if (c) drop(c.o); const o = build(); o.position.set(x, 0, z); scene.add(o); now.set(id, { key, o }); if (pop) { pops.push({ o, t: 0 }); o.scale.y = 0.001; } };
   return {
@@ -74,17 +77,17 @@ export function makeAbroad() {
     /** Draws the land of a country. */
     load(l: Land) {
       const c = country(l.i), look = placeOf(l.i), r = rng(l.i * 19 + 3); sea = c.sea; seen = l; [...base.children].forEach(drop); for (const v of now.values()) drop(v.o); now.clear(); pops.length = 0; piles.clear(); crowd.clear(LOOKS[l.i % LOOKS.length]); man.reset(IDLE, sea); trip = -1;
-      scene.background = new T.Color(look.sky); scene.fog = new T.Fog(look.sky, 130, 330);
+      scene.background = new T.Color(look.sky); scene.fog = new T.Fog(look.sky, 130, 330); mirrorSky(scene);
       const g = new T.PlaneGeometry(420, 360, 84, 72).rotateX(-Math.PI / 2), p = g.attributes.position, col = new Float32Array(p.count * 3), A = new T.Color(look.ground[0]), B = new T.Color(look.ground[1]), H = new T.Color(look.hill), S = new T.Color('#ead9a4'), C = new T.Color(), ph = [r() * 9, r() * 9, r() * 9];
       for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), n = 0.5 + 0.25 * Math.sin(x * 0.07 + ph[0]) + 0.25 * Math.sin(z * 0.09 + ph[1] + x * 0.03), far = Math.max(0, Math.abs(x) - 74, sea ? 0 : -z - 72, z - 82), hill = far ? Math.max(0, look.rise(far, x, z)) : 0; let y = hill - 0.03; if (sea) y = z < 7 ? -5 : z < 12 ? y - 0.0 : y; p.setY(i, y); C.copy(A).lerp(B, n).lerp(H, Math.min(1, hill / 9)); if (sea && z < 12) C.copy(S); C.toArray(col, i * 3); }
-      g.setAttribute('color', new T.BufferAttribute(col, 3)); g.computeVertexNormals(); const ground = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true })); ground.receiveShadow = true; base.add(ground);
+      g.setAttribute('color', new T.BufferAttribute(col, 3)); g.computeVertexNormals(); const ground = new T.Mesh(g, groundMaterial()); ground.receiveShadow = true; base.add(ground);
       const k = new Kit().box(260, 0.06, 5, c.biome === 'snow' ? '#767d86' : '#6b6f77', 0, 0.02, 18).box(120, 0.05, 3.4, '#8d8f94', 0, 0.02, 47.5).box(4, 0.05, 34, '#8d8f94', -15.2, 0.02, 34); for (let x = -120; x < 122; x += 7) k.box(3, 0.02, 0.22, '#ffffff', x, 0.06, 18); if (!sea) for (const x of [-17, 17]) k.box(3.4, 0.05, 72, '#b99a6b', x, 0.02, -20); else k.box(120, 0.5, 1.4, '#a07a52', 0, -0.2, 7.2); base.add(k.mesh({ shadow: false })); base.add(market(MARKET.x, MARKET.z));
       // The landscape of the country, and some of its houses near the market, along the road and on the coast
       const wide = new Kit(); look.scenery(wide, r); base.add(wide.mesh({ shadow: false })); const old = new Kit(); [-31, -25.5, -20.5, -9.3, 9.3, 14.6, 20, 25.4, 31, 36.4].forEach((x, i) => look.house(old, x, x < -29 || Math.abs(x) > 28 ? 27.5 : 29.6, i * 3 + l.i, 0)); for (const s of [-1, 1]) for (let i = 0; i < 5; i++) look.house(old, s * (52 + (i % 3) * 5.6), 25.5 + Math.floor(i / 3) * 5.4, i * 2 + (s > 0 ? 1 : 4), i % 4 === 1 ? 1 : 0); base.add(old.mesh());
       // The field office, and the last stop of the road with its crates and a flag
       const o = new Kit(), ox = OFFICE.x; o.box(13, 0.12, 8.5, '#c9ccd0', ox, 0.06, 10.6).box(8, 2.8, 4.4, '#f4efe4', ox - 1.4, 1.5, 9).box(8.6, 0.35, 5, '#f26b2b', ox - 1.4, 3, 9).box(1.2, 2, 0.12, '#8a5a34', ox - 4, 1.1, 11.25).cyl(0.09, 0.09, 6, PALE, ox + 4.8, 3, 11.6).box(2.2, 1.3, 0.08, '#f26b2b', ox + 5.9, 5.3, 11.6).box(1, 0.8, 1, '#c98f4e', ox + 4, 0.5, 8).box(1, 0.8, 1, '#b67d40', ox + 5.1, 0.5, 8.3); for (const x of [-2, 0.2]) o.box(1.4, 1.1, 0.12, '#8fd0ea', ox + x, 1.8, 11.25);
       o.box(7, 0.1, 6, '#c9b98f', 62, 0.05, 11).box(1.6, 1.2, 1.6, '#c98f4e', 60.4, 0.7, 10).box(1.6, 1.2, 1.6, '#b67d40', 62.2, 0.7, 9.8).box(1.4, 1, 1.4, '#c98f4e', 61.2, 1.8, 9.9).cyl(0.08, 0.08, 4.6, PALE, 64.6, 2.3, 11).box(1.7, 1, 0.08, '#2f9fe0', 65.4, 4, 11); base.add(o.mesh());
-      if (sea) { const w = new T.Mesh(new T.PlaneGeometry(420, 200).rotateX(-Math.PI / 2).translate(0, -1.15, -93), new T.MeshLambertMaterial({ color: look.water })); w.receiveShadow = true; base.add(w); bits = new T.InstancedMesh(new T.PlaneGeometry(2.6, 0.16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#dff6fb', transparent: true, opacity: 0.6 }), 110); bits.frustumCulled = false; base.add(bits); } else bits = null;
+      if (sea) { const w = new T.Mesh(new T.PlaneGeometry(420, 200).rotateX(-Math.PI / 2).translate(0, -1.15, -93), waterMaterial('#' + new T.Color(look.water).lerp(new T.Color('#0d3b4a'), 0.5).getHexString())); w.receiveShadow = true; base.add(w); bits = new T.InstancedMesh(new T.PlaneGeometry(2.6, 0.16).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#dff6fb', transparent: true, opacity: 0.6 }), 110); bits.frustumCulled = false; base.add(bits); light = shine(420, 200); light.position.set(0, -1.12, -93); base.add(light); } else { bits = null; light = null; }
       // Trees, away from everything that will be built
       const busy = (x: number, z: number) => Math.abs(z - 18) < 9 || Math.abs(z - 47.5) < 3 || (z > 4 && z < 16) || (z < 6 && z > -58 && Math.abs(x) < 52) || (z > 18 && z < 33 && Math.abs(x) < 70) || (look.keep ?? []).some(([a, b, q]) => Math.hypot(a - x, b - z) < q) || Object.values(SITE).some(([a, b]) => Math.hypot(a - x, b - z) < 10) || (z > 50 && z < 68 && x > -26 && x < 50) || (sea && z < 14);
       const one = look.plant().mesh(), list: [number, number, number][] = []; for (let i = 0; i < 900 && list.length < look.trees; i++) { const x = -110 + r() * 220, z = -82 + r() * 172; if (!busy(x, z)) list.push([x, z, 0.8 + r() * 0.8]); }
@@ -100,7 +103,7 @@ export function makeAbroad() {
       for (const [b, n] of Object.entries(l.b) as [BuildId, number][]) put(b, String(n), ...SITE[b], () => (b === 'homes' ? village(placeOf(l.i), n, l.i) : MAKE[b](n, placeOf(l.i).hues[b.length % 4])), pop); for (const g of ['fuel', 'lng'] as const) if (l.b[g === 'fuel' ? 'refinery' : 'lng']) { const [x, z] = SITE[g === 'fuel' ? 'refinery' : 'lng']; piles.add({ id: g, p: g as Good, x: x + 1, z: z + 3.4, fx: x, fy: 2, fz: z }); }
     },
     tick(t: number, dt: number, calm: boolean, focus: { x: number; z: number }) {
-      const l = seen; if (!l) return; sun.position.set(focus.x + 46, 78, focus.z + 40); sun.target.position.set(focus.x, 0, focus.z); l.plots.forEach((p, k) => { if (p.s === 2) piles.fill(`well${k}`, p.ready / pileCap(l, p)); }); for (const g of ['fuel', 'lng'] as const) piles.fill(g, l.plant[g] / Math.max(1, plantCap(l, g)));
+      const l = seen; if (!l) return; if (!calm) { flowOn(t); drift(shade, t); drift(light, t); } sun.position.set(focus.x + 46, 78, focus.z + 40); sun.target.position.set(focus.x, 0, focus.z); l.plots.forEach((p, k) => { if (p.s === 2) piles.fill(`well${k}`, p.ready / pileCap(l, p)); }); for (const g of ['fuel', 'lng'] as const) piles.fill(g, l.plant[g] / Math.max(1, plantCap(l, g)));
       piles.tick(dt, calm); crowd.tick(dt); man.tick(t, dt, calm); for (const v of now.values()) v.o.userData.tick?.(t, dt);
       for (let i = pops.length - 1; i >= 0; i--) { const q = pops[i]; q.t += dt * (calm ? 9 : 1.5); const k = Math.min(1, q.t); q.o.scale.y = k === 1 ? 1 : Math.max(0.001, 1 - 2 ** (-9 * k) * Math.sin((k * 9 - 0.75) * 2.1) * -1 - 2 * 2 ** (-9 * k)); if (k === 1) pops.splice(i, 1); }
       if (bits) { for (let i = 0; i < 110; i++) { const f = (t * 0.05 + i * 0.618) % 1, x = ((i * 37.7) % 190) - 95 + Math.sin(t * 0.3 + i) * 2, z = -90 + ((i * 53.3) % 94); bits.setMatrixAt(i, M.makeScale(Math.sin(f * Math.PI), 1, 1).setPosition(x, -1.1, z)); } bits.instanceMatrix.needsUpdate = true; }

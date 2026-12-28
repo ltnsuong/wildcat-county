@@ -5,7 +5,7 @@ const { chromium } = require('playwright'); const [dir] = process.argv.slice(2),
   async function player(money) {
     const c = await b.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true }), p = await c.newPage(); players.push(p); p.setDefaultTimeout(15000); p.on('pageerror', (e) => errors.push(e.message));
     await p.addInitScript((money) => { if (localStorage.getItem('wildcat-county/save')) return; const done = {}; 'camp licence hiregeo geology seismic logs model hiredrill pad explore test appraise wells hireops separator inject tanks loading'.split(' ').forEach((k) => (done[k] = 0)); localStorage.setItem('wildcat-county/save', JSON.stringify({ money, stars: {}, runs: {}, hour: 9, sky: 'clear', muted: true, vale: { stars: 9, level: 5, done, stock: { oil: 50 }, order: {}, seen: Date.now(), intro: true } })); }, money);
-    const r = await p.goto(SITE); need(r.status() === 200, 'site: ' + r.status()); await p.waitForTimeout(800); await p.tap('#play'); await p.waitForTimeout(500); await p.tap('#town [data-do=home]'); await p.waitForTimeout(900);
+    const r = await p.goto(SITE); need(r.status() === 200, 'site: ' + r.status()); await p.waitForTimeout(800); await require('./ready.cjs')(p); await p.waitForTimeout(500); await p.tap('#town [data-do=home]'); await p.waitForTimeout(900);
     await p.tap('#nation .idea .go'); await p.waitForTimeout(500); await p.tap('#nation [data-do=put]'); await p.waitForTimeout(900);
     await p.tap('#nation [data-do=towns]'); await p.waitForSelector('#modal .joinup'); await p.tap('#modal [data-v="1"]'); await p.waitForSelector('#modal .list'); p.company = await p.textContent('#modal .list .ask b'); return p;
   }

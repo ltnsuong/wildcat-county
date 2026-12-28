@@ -1,4 +1,5 @@
 /** The endless part: player level, the world map, the games room, and every country after the first valley. */
+import type { Trip } from './film';
 import { areaAt, makeAbroad, plotAt, roadTime, SITE, stopAt } from './abroad';
 import { makeBoard, type Screen } from './board';
 import { play } from './chime';
@@ -7,6 +8,7 @@ import { ideas, keyOf, type Idea } from './advice';
 import { HOUSE, makeHomeland } from './homeland';
 import * as N from './nation';
 import { placeOf } from './places';
+import { myName } from './me';
 import * as L from './land';
 import { bank, prize, type Endless } from './levels';
 import * as A from './accidents';
@@ -24,6 +26,8 @@ export interface JourneyHost {
   save: { money: number; vale: { level: number; done: Record<string, number> }; stars: Record<string, number>; world?: JourneySave }; store(): void; calm: boolean; screen: Screen; toast(t: string): void;
   /** Shows a card and gives back the number of the button. */
   card(html: string): Promise<number>; home(on: boolean): void; puzzle(): Promise<number>; leave(): void;
+  /** Shows the flight to another place; the place itself is already there. `cut`: only a wipe of clouds. */
+  fly(trip: Trip): void; arrived(): Promise<void>; cut(): void;
 }
 const WHO: Record<L.Good, Who> = { oil: 'marta', gas: 'anton', fuel: 'linh', lng: 'kaito' }, NAME: Record<L.Good, [string, string]> = { oil: ['crude oil', 'barrels'], gas: ['gas', 'thousand m³'], fuel: ['fuel', 'barrels'], lng: ['LNG', 'tonnes'] };
 const FACE: Record<L.Good, Who[]> = { oil: ['linh', 'rosa', 'marta', 'linh', 'rosa', 'marta', 'priya', 'priya'], gas: ['anton', 'omar', 'anton', 'anton', 'omar', 'anton', 'omar', 'omar'], fuel: ['priya', 'priya', 'marta', 'linh', 'marta', 'rosa', 'rosa', 'linh'], lng: ['kaito', 'kaito', 'kaito', 'kaito', 'kaito', 'kaito', 'kaito', 'kaito'] };
@@ -44,7 +48,7 @@ export function makeJourney(h: JourneyHost) {
     ground(x, y) { if (busy || !land) return; const l = land, far = (p: { x: number; z: number }) => { const s = h.screen(p.x, 1.5, p.z); return s.ok ? Math.hypot(s.x - x, s.y - y) : 999; }, all: [number, () => void][] = [[far(view.man.at), () => act.job('', new DOMRect())], ...l.plots.slice(0, l.areas * L.PER).map((_, k): [number, () => void] => [far(plotAt(k)), () => void plotSheet(k)])]; for (const id of Object.keys(l.b) as L.BuildId[]) all.push([far({ x: SITE[id][0], z: SITE[id][1] }), () => void buildSheet(id)]); const top = all.sort((p, q) => p[0] - q[0])[0]; if (top && top[0] < 46) top[1](); } });
   const { q, tip } = b, store = (g: L.Good) => q(`.store[data-p="${g}"]`), open = () => 'loading' in v.done, unlocked = (i: number) => open() && (i === 0 || (!!w.lands[i - 1] && L.finished(w.lands[i - 1]))), rich = (c: number) => h.save.money >= c, top = () => Math.max(0, ...Object.keys(w.lands).map(Number));
   /** Only one card at a time; the world behind it keeps running. */
-  const card = async (html: string) => { busy = true; const r = await h.card(html); busy = false; return r; }, close = '<button class="x" data-v="0" aria-label="Close">×</button>';
+  const card = async (html: string) => { busy = true; await h.arrived(); const r = await h.card(html); busy = false; return r; }, close = '<button class="x" data-v="0" aria-label="Close">×</button>';
 
   // ---- experience
   let parties = 0; const gain = (n: number) => { w.xp += Math.round(n * (land ? L.expFactor(land) : 1)); const now = L.levelOf(w.xp); parties += Math.max(0, now - w.level); };
@@ -75,11 +79,13 @@ export function makeJourney(h: JourneyHost) {
   const PUZ = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 6h16v16H6z" fill="#e8413a"/><path d="M26 6h16v16H26z" fill="#1f8fd0"/><path d="M6 26h16v16H6z" fill="#f0a01e"/><path d="M34 25l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z" fill="#ffd23c" stroke="#c98200"/></svg>';
 
   // ---- travelling
-  function enter(l: L.Land) { nat.show(false); h.home(false); w.last = l.i; if (land && land !== l) land.seen = Date.now(); land = l; w.at = l.i; L.away(l, (Date.now() - l.seen) / 1000); l.seen = Date.now(); view.load(l); view.crowd.big(true); view.crowd.rest(Math.max(0.6, 2 - 0.2 * (l.b.airport ?? 0))); view.crowd.clients(line()); barKey = ''; shown = null; look = 0; there = false; restJob = clock + 12; skipped.clear(); trouble = mend = 0; b.look(0, innerWidth < innerHeight ? 2 : 6, true); b.show(true); l.open = l.open.map((c) => ((c.k as string) === 'games' ? L.contract(l) : c)); q('.where').textContent = L.title(l.i); const got = Math.floor(l.owed); if (got >= 10) { l.owed = 0; h.save.money += got; tip(`While you were away, ${L.title(l.i)} earned ${$n(got)}.`, 6000); } h.store(); }
-  function goHome() { if (land) land.seen = Date.now(); land = null; w.at = -1; nat.show(false); b.show(false); h.home(true); h.store(); }
+  const flight = (title: string, line: string, sky: string, ground: string, evening = false, sec = 3) => h.fly({ title, line, sky, land: ground, evening, sec });
+  function enter(l: L.Land, fly = true) { if (fly && land !== l) { const p = placeOf(l.i), sea = L.country(l.i).sea; flight(L.title(l.i), w.met.includes(l.i) ? 'Welcome back to' : 'Next stop', p.sky, sea ? p.water : p.ground[0], false, w.met.includes(l.i) ? 2.4 : 3.8); } nat.show(false); h.home(false); w.last = l.i; if (land && land !== l) land.seen = Date.now(); land = l; w.at = l.i; L.away(l, (Date.now() - l.seen) / 1000); l.seen = Date.now(); view.load(l); view.crowd.big(true); view.crowd.rest(Math.max(0.6, 2 - 0.2 * (l.b.airport ?? 0))); view.crowd.clients(line()); barKey = ''; shown = null; look = 0; there = false; restJob = clock + 12; skipped.clear(); trouble = mend = 0; b.look(0, innerWidth < innerHeight ? 2 : 6, true); b.show(true); l.open = l.open.map((c) => ((c.k as string) === 'games' ? L.contract(l) : c)); q('.where').textContent = L.title(l.i); const got = Math.floor(l.owed); if (got >= 10) { l.owed = 0; h.save.money += got; tip(`While you were away, ${L.title(l.i)} earned ${$n(got)}.`, 6000); } h.store(); }
+  function goHome() { if (land || nat.on) flight('Wildcat valley', 'Welcome back to', '#cfeaf3', '#86c25a', false, 2.4); if (land) land.seen = Date.now(); land = null; w.at = -1; nat.show(false); b.show(false); h.home(true); h.store(); }
   /** The player's own country. The money earned abroad is spent there. */
-  function goNation() {
+  function goNation(fly = true) {
     if (!open()) { const t = 'Your own country opens as soon as you can sell oil in your valley.'; tip(t); h.toast(t); return; }
+    if (fly && !nat.on) flight('Your own country', 'Flying home', '#ffd2a8', '#86c25a', true, 2.6);
     if (land) land.seen = Date.now(); land = null; w.at = -2; shownTown = null; nat.look(null); b.show(false); h.home(false); for (const l of Object.values(w.lands)) nation.trips[l.i] = l.won; nat.show(true); if (nation.done && h.save.money >= 10) nat.tip(`You brought ${$n(h.save.money)} home. Let us build!`, 4500); h.store();
   }
   // ---- towns of other players
@@ -119,7 +125,7 @@ export function makeJourney(h: JourneyHost) {
     if ((await ask(async () => { await Nb.leave(w.net!.key); return true; })) !== true) return; delete w.net; sent = ''; h.store(); say2('Other players cannot see your town any more.');
   }
   const guest = () => { const t = around[here]; return t && shownTown ? { nation: shownTown, name: Nb.nameOf(t), level: t.level, likes: t.likes, liked: t.liked, given: t.given } : null; }; let shownTown: N.Nation | null = null;
-  async function go(i: number) { const t = around[i], got = await ask(() => Nb.see(w.net!.key, t.id)); if (!got) return; here = i; shownTown = got; nat.look(guest()); }
+  async function go(i: number) { const t = around[i], got = await ask(() => Nb.see(w.net!.key, t.id)); if (!got) return; h.cut(); here = i; shownTown = got; nat.look(guest()); }
   async function visit(what: 'like' | 'gift' | 'next' | 'back') {
     const t = around[here]; if (busy) return; if (what === 'back' || !t || !w.net) { shownTown = null; nat.look(null); return; } if (what === 'next') { await go((here + 1) % around.length); return; }
     if (what === 'like') { const n = await ask(() => Nb.like(w.net!.key, t.id)); if (n === null) return; t.likes = n; t.liked = true; play.pop(2); }
@@ -239,7 +245,7 @@ export function makeJourney(h: JourneyHost) {
     switch (i.k) {
       case 'home': { const p = N.plans(nation)[0]; return { art: HOUSE, title: 'Take the money home', why: `Your country needs ${p.b === 'homes' ? 'homes' : `${/^[AO]/.test(N.HOMES[p.b].name) ? 'an' : 'a'} ${N.HOMES[p.b].name.toLowerCase()}`}: ${$n(p.coins)}.`.replace(/ a shops/, ' shops'), go: 'Fly<br>home' }; }
       case 'travel': return { art: GLOBE, title: `Travel to ${L.title(l.i + 1)}`, why: 'This country is complete. The next one is waiting.', go: 'Travel' };
-      case 'duty': { const n = l.jobs ?? 0; return { art: HELMET, title: `Job: ${D.dutyOf(l, n).title}`, why: `${name(asker(n))} needs our oilman.`, go: `Job<br>${$n(D.payFor(l, n))}` }; }
+      case 'duty': { const n = l.jobs ?? 0; return { art: HELMET, title: `Job: ${D.dutyOf(l, n).title}`, why: `${name(asker(n))} needs you, ${myName()}.`, go: `Job<br>${$n(D.payFor(l, n))}` }; }
       case 'claim': { const c = l.open.find((x) => x.n === i.n)!, g = L.prize(l, c); return { art: `<i class="big">${STAR}</i>`, title: `Done: ${L.says(c).replace(/^Build: /, '')}`, why: `Your reward is ${$n(g)}.`, go: 'Take' }; }
       case 'fix': return { art: `<i class="red">${WRENCH}</i>`, title: 'Repair the broken well', why: 'It stands still until it is repaired.', go: `Repair<br>${price}` };
       case 'explore': return { art: LENS, title: 'Look for oil and gas', why: goal && l.open.some((c) => c.k === 'wells') ? 'You need more wells.' : 'Shoot seismic and drill a test well.', go: `Explore<br>${price}` };
@@ -277,7 +283,7 @@ export function makeJourney(h: JourneyHost) {
   }
   const act: Record<string, (id: string, from: DOMRect) => void> = {
     job: () => { play.tap(); job(); },
-    do(id) { play.tap(); ({ world, games: room, home: goNation, follow, job, stop: () => { land!.task = null; there = false; restJob = clock + 45; view.man.carry(false); h.store(); tip('The job can wait. The oilman keeps it for later.'); }, other: () => { if (shown) { const t = words(shown).title; skipped.delete(t); skipped.set(t, clock + 90); shown = null; look = 0; } }, show: () => { if (land!.task) { const p = spotOf(land!, land!.task); b.look(p.x, p.z + 6); return; } const p = shown && place(shown); if (p) b.look(p.x, p.z + 8); }, level: () => tip(rank()) } as Record<string, () => unknown>)[id]?.(); },
+    do(id) { play.tap(); ({ world, games: room, home: () => goNation(), follow, job, stop: () => { land!.task = null; there = false; restJob = clock + 45; view.man.carry(false); h.store(); tip('The job can wait. It waits for you.'); }, other: () => { if (shown) { const t = words(shown).title; skipped.delete(t); skipped.set(t, clock + 90); shown = null; look = 0; } }, show: () => { if (land!.task) { const p = spotOf(land!, land!.task); b.look(p.x, p.z + 6); return; } const p = shown && place(shown); if (p) b.look(p.x, p.z + 8); }, level: () => tip(rank()) } as Record<string, () => unknown>)[id]?.(); },
     site: (id) => void buildSheet(id as L.BuildId),
     well(id, from) { const l = land!, g = l.plots[+id].p, n = L.collect(l, +id); if (!n) { play.no(); tip('Your tanks are full. Sell something, or build more tanks.'); return; } play.pop(2); view.empty(`well${id}`); b.fly(from, store(g).getBoundingClientRect(), icon(g), 5, () => { b.bump(store(g)); play.coin(); }); gain(1); helped |= 1; },
     plant(id, from) { const g = id as 'fuel' | 'lng'; if (!L.collectPlant(land!, g)) { play.no(); tip('Your tanks are full. Sell something, or build more tanks.'); return; } play.pop(2); view.empty(g); b.fly(from, store(g).getBoundingClientRect(), icon(g), 5, () => { b.bump(store(g)); play.coin(); }); gain(1); },
@@ -293,7 +299,7 @@ export function makeJourney(h: JourneyHost) {
     get scene() { return nat.on ? nat.scene : view.scene; }, badge, rank, gain, room, world, save: w, act: (k: string, id: string) => act[k]?.(id, root.getBoundingClientRect()),
     get on() { return !!land || nat.on; }, get busy() { return busy || gaming; }, get playing() { return gaming; }, get view() { return nat.on ? nat.view : b.view; }, earn, prize: () => $n(most(game())), goNation, /** For tests: how often things go wrong, and one accident at once. */ set chance(n: number) { chance = n; }, accident: (id = '') => { const l = land ?? source()!, a = A.ACCIDENTS.find((x) => x.id === id)!; return accident(l, l.plots.findIndex((p) => p.s === 2 && (!a.gas || p.p === 'gas')), a.at, id); }, get nation() { return nation; }, get land() { return land; }, get open() { return open(); }, get at() { return w.at; },
     /** Continue where the player left off. */
-    resume() { if (w.at === -2 && open()) { goNation(); return true; } if (w.at >= 0 && w.lands[w.at]) { enter(w.lands[w.at]); return true; } return false; },
+    resume() { if (w.at === -2 && open()) { goNation(false); return true; } if (w.at >= 0 && w.lands[w.at]) { enter(w.lands[w.at], false); return true; } return false; },
     /** Level-ups are celebrated when nothing else is open. */
     party: () => void party(),
     tick(t: number, dt: number) {
@@ -320,7 +326,7 @@ export function makeJourney(h: JourneyHost) {
       for (const g of ['fuel', 'lng'] as const) { const cap = L.plantCap(l, g), [x, z] = SITE[g === 'fuel' ? 'refinery' : 'lng']; if (cap && !L.autoPlant(l, g) && l.plant[g] >= cap * 0.25) b.pin(`plant:${g}`, l.plant[g] >= cap * 0.99 ? 'give full' : 'give', `${icon(g)}<b>${L.short(l.plant[g])}</b>`, `Collect ${NAME[g][0]}`, x + 1, 3.4, z + 3.4); }
       for (const g of line()) { const c = view.crowd.guest(g); if (!c || c.z < b.at.z - 22) continue; const o = L.makes(l, g) ? l.order[g] : undefined, ok = !!o && l.stock[g] >= o.need; if (o && !o.rush && L.autoSells(l, g)) { b.pin(`client:${g}`, 'buy small', `${icon(g)}<em style="--f:${Math.min(20, Math.floor((l.stock[g] / o.need) * 20)) * 5}%"></em>`, `${name(g)} buys ${NAME[g][0]} automatically`, c.x, 5.4, c.z); continue; } b.pin(`client:${g}`, `buy${ok ? ' ok' : ''}${o?.rush ? ' rush' : ''}`, `<i class="face">${portrait(face(g))}</i>${icon(g)}<b>${!o ? 'Wanted' : ok ? $n(L.worth(l, g)) : `${L.short(Math.min(l.stock[g], o.need))}/${L.short(o.need)}`}</b>${o?.rush ? `<u>Double pay ${Math.ceil(o.rush)}s</u>` : o && L.autoSells(l, g) ? '<u class="auto">Automatic</u>' : ''}${o && !ok ? `<em style="--f:${Math.floor((l.stock[g] / o.need) * 20) * 5}%"></em>` : ''}`, `${name(g)} wants ${NAME[g][0]}${ok ? ', ready to sell' : ''}`, c.x, 5.4, c.z); }
       const j = l.task, m = view.man.head, stop = j ? D.stopsOf(l, j.n)[j.step] : null, left = j && there && stop![1] === 'work' ? D.tapsFor(j.n, 'work') - j.hits : 0;
-      if (j) { const p = spotOf(l, j); if (!view.man.moving && !there) b.pin('job:go', 'must here', STEP[stop![1]], stop![2], p.x, 3, p.z); else if (left) b.pin('job:do', 'must here', `${WRENCH}<b>${left}</b>`, `${stop![2]}, ${left} more taps`, m.x, m.y, m.z); } else if (D.canWork(l) && clock > restJob) b.pin('job:new', 'spot new', `${HELMET}<b>Job</b>`, 'A job for the oilman', m.x, m.y, m.z);
+      if (j) { const p = spotOf(l, j); if (!view.man.moving && !there) b.pin('job:go', 'must here', STEP[stop![1]], stop![2], p.x, 3, p.z); else if (left) b.pin('job:do', 'must here', `${WRENCH}<b>${left}</b>`, `${stop![2]}, ${left} more taps`, m.x, m.y, m.z); } else if (D.canWork(l) && clock > restJob) b.pin('job:new', 'spot new', `${HELMET}<b>Job</b>`, 'A job for you', m.x, m.y, m.z);
       b.end();
       const made = L.GOODS_LIST.filter((g) => L.makes(l, g)), say = j ? { art: STEP[stop![1]], title: stop![2], why: `Stop ${j.step + 1} of ${D.stopsOf(l, j.n).length}, ${placeName(l, stop![0])}. <b class="left"></b>`, go: view.man.moving ? 'On the<br>way' : left ? 'Work' : 'Go' } : shown && words(shown), now = [made.join(), mark, say?.title, say?.why, say?.go].join('|');
       if (now !== barKey) { barKey = now; q('.stores').innerHTML = made.length ? `<button class="store" data-pin="store:clients" aria-label="Go to the clients"><svg viewBox="0 0 48 46" class="prod" aria-hidden="true"><circle cx="17" cy="14" r="8" fill="#7a3f8c"/><path d="M3 41c0-20 28-20 28 0z" fill="#7a3f8c"/><circle cx="34" cy="17" r="7" fill="#e8503a"/><path d="M27 41c0-6-1-11-3-14 10-5 21 0 21 14z" fill="#e8503a"/></svg><b>Clients</b></button>${made.map((g) => `<button class="store" data-p="${g}" data-pin="store:${g}" aria-label="${NAME[g][0]} in the tanks">${icon(g)}<b></b></button>`).join('')}` : '';

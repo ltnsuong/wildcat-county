@@ -3,7 +3,7 @@ const { chromium } = require('playwright');
 (async () => {
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const c = await b.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true }), p = await c.newPage();
-  await p.goto('file://' + require('path').resolve(__dirname, '../dist/index.html') + '#walk'); await p.waitForTimeout(500); await p.tap('#play'); await p.waitForTimeout(400);
+  await p.goto('file://' + require('path').resolve(__dirname, '../dist/index.html') + '#walk'); await p.waitForTimeout(500); await require('./ready.cjs')(p); await p.waitForTimeout(400);
   const cdp = await c.newCDPSession(p), t = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id })) });
   const st = () => p.evaluate(() => { const g = __game; return { x: +g.hero.x.toFixed(1), z: +g.hero.z.toFixed(1), yaw: +g.look.yaw.toFixed(2), v: +g.truck.v.toFixed(1), h: +g.truck.h.toFixed(2), stride: +g.hero.stride.toFixed(2) }; });
   const a = await st();

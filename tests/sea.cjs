@@ -4,7 +4,7 @@ const { chromium } = require('playwright');
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const c = await b.newContext({ viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true }), p = await c.newPage(); p.on('pageerror', (e) => console.log('ERR', e.message));
   await p.addInitScript(() => localStorage.setItem('wildcat-county/save', JSON.stringify({ stars: { pump: 1 }, hour: 10 })));
-  await p.goto('file://' + require('path').resolve(__dirname, '../dist/index.html') + '#walk'); await p.waitForTimeout(600); await p.tap('#play'); await p.waitForTimeout(300);
+  await p.goto('file://' + require('path').resolve(__dirname, '../dist/index.html') + '#walk'); await p.waitForTimeout(600); await require('./ready.cjs')(p); await p.waitForTimeout(300);
   console.log(await p.evaluate(() => {
     const g = __game, key = (code, on) => dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code })), out = {};
     const walk = (x, z, max = 40) => { let t = 0, worst = 0, y = g.hero.y; for (; t < max && Math.hypot(x - g.hero.x, z - g.hero.z) > 0.5; t += 1 / 30) { g.look.yaw = Math.atan2(g.hero.x - x, g.hero.z - z); key('KeyW', true); g.sim(1 / 30); worst = Math.max(worst, Math.abs(g.hero.y - y)); y = g.hero.y; } key('KeyW', false); return worst.toFixed(2); };

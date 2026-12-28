@@ -5,6 +5,7 @@ import { COIN, PIECE_DEFS, portrait, STAR } from './portrait';
 import { makeJourney, type JourneySave } from './journey';
 import { openPuzzle } from './puzzle';
 import { about } from './land';
+import type { Trip } from './film';
 import { makeTown } from './town';
 import { buildVale, SOURCES, type Done, type Source } from './vale';
 import { VALE } from './valeland';
@@ -15,6 +16,7 @@ export interface Host {
   save: { money: number; muted: boolean; vale: ValeSave; stars: Record<string, number>; world?: JourneySave }; store(): void; world: Parameters<typeof buildVale>[0]; toast(text: string, who?: string): void; stop(): void;
   /** Put the player on foot at a place in the world. Returns why not, or ''. */
   bring(x: number, z: number): string; where(): { x: number; z: number }; blocks(x: number, z: number, dir: number): boolean;
+  fly(trip: Trip): void; arrived(): Promise<void>; cut(): void;
   /** Where a point of the world is on the screen. */
   screen(x: number, y: number, z: number): { x: number; y: number; ok: boolean };
 }
@@ -58,7 +60,7 @@ export function makeBuild(h: Host) {
     badge: () => trip.badge(), rank: () => trip.rank(),
     act(what) { if (what === 'world') void trip.world(); else if (what === 'games') { if (!talking) void trip.room(); } else if (what === 'home') trip.goNation(); else if (what === 'pay') void payByGame(); else if (what === 'leave') enter(false); else if (what === 'steps') void steps(); else { const t = next(); if (t) void doTask(t); } },
   }, vale);
-  const trip = makeJourney({ save: h.save, store: h.store, calm, screen: h.screen, toast: (t) => { if (inTown) town.tip(t); else h.toast(t); }, home: (on) => { if (on && !inTown) town.home(); enter(on); }, leave: () => enter(false),
+  const trip = makeJourney({ save: h.save, store: h.store, calm, screen: h.screen, fly: h.fly, arrived: h.arrived, cut: h.cut, toast: (t) => { if (inTown) town.tip(t); else h.toast(t); }, home: (on) => { if (on && !inTown) town.home(); enter(on); }, leave: () => enter(false),
     async card(html) { const e = $('#modal'); e.innerHTML = html; e.hidden = false; const r = await press('#modal'); e.hidden = true; return r; },
     async puzzle() { h.store(); const r = await openPuzzle(g.level, purse(), calm); if (r) { h.save.money += r.coins + 50 * r.stars; g.level++; h.store(); } return r?.stars ?? 0; } });
   const purse = () => ({ coins: () => h.save.money, pay: (n: number) => { h.save.money -= n; h.store(); }, extra: 0 });

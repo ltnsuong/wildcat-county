@@ -9,7 +9,7 @@ const [, , J, out, portrait] = process.argv, job = +J, ids = ['pump', 'log', 'le
   await p.addInitScript((s) => { if (!localStorage.getItem('wildcat-county/save')) localStorage.setItem('wildcat-county/save', JSON.stringify(s)); }, { stars: Object.fromEntries(ids.slice(0, job).map((k) => [k, 2])), hour: 8 + (job % 5) * 2.4, sky: process.env.SKY || 'auto' });
   await p.goto('file://' + require('path').resolve(__dirname, '../dist/index.html') + '#walk'); await p.waitForTimeout(800);
   let n = 0; const shot = () => p.screenshot({ path: `${out}/p${job}${portrait ? 'v' : ''}-${n++}.png` });
-  await p.tap('#play'); await p.waitForTimeout(300);
+  await require('./ready.cjs')(p); await p.waitForTimeout(300);
   if (job) { await p.tap('#jobs'); await p.waitForTimeout(200); await shot(); await p.locator('.job', { hasText: ['The lazy pump', 'Eyes in the hole', 'Smell of gas', 'Just enough', 'Kick!', 'Fill the space', 'Ice in the pipe', 'Man overboard', 'Special delivery', 'Last boat out', 'Lightning strike'][job] }).tap(); }
   await p.waitForTimeout(500); await shot();
   // Steering bot: presses the same keys a player would.

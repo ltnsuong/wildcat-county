@@ -1,0 +1,12 @@
+import { MeshoptSimplifier as M } from 'meshoptimizer'; import fs from 'fs'; await M.ready;
+const raw = JSON.parse(fs.readFileSync('raw.json')), out = { names: raw.names, parent: raw.parent, heads: raw.heads, knuckle: raw.knuckle, cap: raw.cap, sets: {} }, bin = []; let at = 0;
+const push = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), o = at; bin.push(b); at += b.length; const p = (4 - (at % 4)) % 4; if (p) { bin.push(Buffer.alloc(p)); at += p; } return [o, a.length]; };
+const goal = { cloth: [6200, 1000], shoe: [800, 160], skin: [5600, 700], eye: [172, 20], hair0: [1050, 500], hair1: [2600, 700], brow: [400, 0] };
+const err = {}; const cut = (s, k) => { const pos = new Float32Array(s.p[0]), n = pos.length / 3, at = new Float32Array(n * 5); for (let i = 0; i < n; i++) { for (let j = 0; j < 3; j++) at[i * 5 + j] = s.n[0][i * 3 + j]; at[i * 5 + 3] = s.u[i * 2]; at[i * 5 + 4] = s.u[i * 2 + 1]; }
+  const idx = new Uint32Array(s.i), a = goal[k].map((t) => t * 3 >= idx.length ? idx : t ? M.simplifyWithAttributes(idx, pos, 3, at, 5, [0.35, 0.35, 0.35, 1.2, 1.2], null, t * 3, 0.5, k.startsWith('hair') ? ['Permissive'].slice(1) : [])[0] : new Uint32Array(0)); return a; };
+for (const [k, s] of Object.entries(raw.sets)) {
+  const lods = cut(s, k), map = new Map(), ids = lods.map((l) => Uint16Array.from(l, (v) => { if (!map.has(v)) map.set(v, map.size); return map.get(v); })), vs = [...map.keys()], pick = (a, w, F, f) => F.from(vs.flatMap((v) => Array.from({ length: w }, (_, j) => f(a[v * w + j]))));
+  out.sets[k] = { p: s.p.map((a) => push(pick(a, 3, Int16Array, (x) => Math.round(x * 3000)))), n: s.n.map((a) => push(pick(a, 3, Int8Array, (x) => Math.round(x * 127)))), u: push(pick(s.u, 2, Uint16Array, (x) => Math.round(Math.min(1, Math.max(0, x)) * 65535))), b: push(pick(s.bi, 4, Uint8Array, (x) => x)), w: push(Uint8Array.from(vs.flatMap((v) => { const q = [0, 1, 2, 3].map((j) => Math.round(s.bw[v * 4 + j] * 255)); q[0] += 255 - q[0] - q[1] - q[2] - q[3]; return q; }))), i: ids.map(push) }; console.log(k, vs.length, ids.map((x) => x.length / 3));
+}
+const data = Buffer.concat(bin), b64 = (f) => fs.readFileSync(f).toString('base64'); const js = { ...out, bin: data.toString('base64'), img: Object.fromEntries(['cloth', 'cloth_n', 'hair', 'skin_light', 'skin_mid', 'skin_dark'].map((f) => [f, b64(f + '.webp')])) };
+fs.writeFileSync('people.json', JSON.stringify(js)); console.log('bytes', data.length, 'json', fs.statSync('people.json').size);

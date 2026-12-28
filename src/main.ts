@@ -9,7 +9,13 @@ import * as E from './eng';
 import { JOBS, leakAt, swimmerAt, type JobDef, type Step } from './jobs';
 import { MINI } from './town';
 import { pickShadows } from './shadows';
+import { makeFilm } from './film';
+import { makeStage } from './stage';
+import { lightFrom, simpler } from './surface';
+import { makeMaker } from './maker';
+import { read, self, wear, type Self } from './me';
 import { prepare, render, tuneOf, type Mood } from './music';
+import { human } from './human';
 import { loggingTruck, person, pickup, type CarModel, type Person } from './models';
 import { makeWeather, SKIES, type Sky } from './weather';
 import { crewBoat, helicopter, SEA, seaState, waveAt } from './offshore';
@@ -23,21 +29,23 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const far = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // ------------------------------------------------------------------ save
-interface Save { money: number; stars: Record<string, number>; runs: Record<string, number>; hour: number; muted: boolean; sky: Sky | 'auto'; vale: ValeSave; world?: JourneySave }
+interface Save { money: number; stars: Record<string, number>; runs: Record<string, number>; hour: number; muted: boolean; sky: Sky | 'auto'; vale: ValeSave; world?: JourneySave; self?: Self }
 const KEY = 'wildcat-county/save';
 const save: Save = { money: 0, stars: {}, runs: {}, hour: 9, muted: false, sky: 'auto', vale: freshVale() };
 // If the browser hands over the saved game late, a new game must never be written over it.
 let ours = false; const kept = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 { const raw = kept(); if (raw) { ours = true; try { Object.assign(save, JSON.parse(raw)); } catch { /* start fresh */ } } }
-save.vale = { ...freshVale(), ...save.vale };
+save.vale = { ...freshVale(), ...save.vale }; if (save.self) wear(read(save.self));
 const store = () => { if (!ours && kept()) return; ours = true; const text = JSON.stringify(save); backup(KEY, text); try { localStorage.setItem(KEY, text); } catch { /* playing without saving */ } };
 const done = () => JOBS.filter((j) => save.stars[j.id]).length;
 
 // ------------------------------------------------------------------ scene
+const quick = 'quick' in window; // for tests
 const renderer = new T.WebGLRenderer({ canvas: $<HTMLCanvasElement>('view'), antialias: true, powerPreference: 'high-performance' });
-let ratio = Math.min(devicePixelRatio, 1.75);
+let ratio = Math.min(devicePixelRatio, 2);
 renderer.shadowMap.enabled = true; const shade = pickShadows(renderer, (k) => /#shadow=(plain|none)/.exec(location.hash)?.[1] === 'none' || (/#shadow=plain/.test(location.hash) && k === T.PCFShadowMap)); // the address is for tests
-renderer.toneMapping = T.NoToneMapping;
+renderer.toneMapping = T.NoToneMapping; lightFrom(renderer); const stage = makeStage(renderer, location.hash === '#plain' || quick), film = makeFilm($('film')), maker = makeMaker($('maker'), () => audio.tap()), still = quick || matchMedia('(prefers-reduced-motion: reduce)').matches; let dive = 0;
+const cut = (sec?: number, mist?: string) => { if (!still) stage.cut(sec, mist); };
 const camera = new T.PerspectiveCamera(62, 1, 0.3, 1000);
 const world = buildWorld(), { scene } = world;
 const resize = () => { renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = innerWidth < innerHeight ? 74 : 62; camera.updateProjectionMatrix(); };
@@ -57,10 +65,10 @@ const LOOP: P2[] = [{ x: -182.2, z: -212.2 }, { x: -182.2, z: 192.2 }, { x: 202.
 const traffic = ([['#3a7ca5', '#2b5f80', 0, 0.2], ['#e9ecef', '#b9c0c8', 1, 0.6], ['#6a994e', '#4f7539', 2, 0.4], ['#8d5a97', '#6d4376', 3, 0.7]] as const).map(([a, b, leg, t]) => {
   const p = LOOP[leg], q = LOOP[(leg + 1) % 4], c = car('traffic', pickup(a, b), p.x + (q.x - p.x) * t, p.z + (q.z - p.z) * t, Math.atan2(q.x - p.x, q.z - p.z), 12, 'traffic'); c.leg = leg; c.v = 10; return c;
 });
-const hero: { p: Person; x: number; z: number; y: number; vy: number; h: number; phase: number; stride: number; car: Car | null } = { p: person('#f26b2b', '#c68a5f', '#ffffff'), x: 20, z: 3, y: 0, vy: 0, h: Math.PI, phase: 0, stride: 0, car: null };
-scene.add(hero.p.root);
+const hero: { p: Person; x: number; z: number; y: number; vy: number; h: number; phase: number; stride: number; car: Car | null } = { p: human(self.now.look), x: 20, z: 3, y: 0, vy: 0, h: Math.PI, phase: 0, stride: 0, car: null };
+scene.add(hero.p.root); self.on.push((l) => hero.p.dress!(l));
 interface Npc { p: Person; x: number; z: number; y: number; home: P2; r: number; to: P2; wait: number; phase: number; h: number; name: string; says: string[]; line: number; dodge: number }
-const npc = (name: string, coat: string, skin: string, x: number, z: number, r: number, says: string[], hat = '#e6b422', y = 0): Npc => { const p = person(coat, skin, hat, false); scene.add(p.root); return { p, x, z, y, home: { x, z }, r, to: { x, z }, wait: 1 + Math.random() * 4, phase: Math.random() * 6, h: Math.random() * 6, name, says, line: 0, dodge: 0 }; };
+const npc = (name: string, coat: string, skin: string, x: number, z: number, r: number, says: string[], hat = '#e6b422', y = 0): Npc => { const p = person(coat, skin, hat, false, /^(Dana|Priya|Mei|Rosa|Ingrid|Yuki|Nadia)/.test(name) ? 'woman' : 'man'); scene.add(p.root); return { p, x, z, y, home: { x, z }, r, to: { x, z }, wait: 1 + Math.random() * 4, phase: Math.random() * 6, h: Math.random() * 6, name, says, line: 0, dodge: 0 }; };
 const people = [
   npc('Dana, field manager', '#1f7fc4', '#e0ac82', 22, -12, 4, ['Tap Jobs to see what needs doing.', 'Look after that pickup. We only have the one.', 'Think first, then touch the valve.'], '#ffffff'),
   npc('Sam, mechanic', '#3b4a5a', '#7a4a2e', 54, -14, 5, ['A pump tells you what hurts. You just have to read its card.', 'Fluid pound breaks rods. Slow the pump down.']),
@@ -86,7 +94,7 @@ const emit = (x: number, y: number, z: number, tint: string, size: number, up: n
 // ------------------------------------------------------------------ the green valley
 const probe = new T.Vector3();
 const onScreen = (x: number, y: number, z: number) => { probe.set(x, y, z).project(camera); return { x: (probe.x * 0.5 + 0.5) * innerWidth, y: (0.5 - probe.y * 0.5) * innerHeight, ok: probe.z < 1 && Math.abs(probe.x) < 1.15 && Math.abs(probe.y) < 1.25 }; };
-const build = makeBuild({
+const build = makeBuild({ fly: (t) => { if (still) return; cut(0.8, t.evening ? '#fff0e2' : '#f7fbff'); film.start(t); }, arrived: film.done, cut: () => cut(), 
   save, store: () => store(), world, toast: (t, w) => toast(t, w), stop: () => { stopInput(); audio.drive(0, false); }, where: () => me(),
   bring(x, z) {
     if (job || busy) return 'Finish or drop your field job first. You can drop it in the Jobs menu.'; if (hero.car === heli && !landed()) return 'Land the helicopter first.';
@@ -257,7 +265,10 @@ sound.onclick = () => { save.muted = !save.muted; audio.start(); audio.mute(save
 const full = $('full'); full.hidden = !document.fullscreenEnabled; full.onclick = () => { (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { full.hidden = true; }); };
 // The browser sometimes hands over the saved game late or not at all. Then the second copy brings it back.
 const second = ours ? Promise.resolve(null) : restore(KEY);
-$('play').onclick = async () => { if (!ours) { const old = kept() ?? (await second); if (old) { try { localStorage.setItem(KEY, old); } catch { /* use it as it is */ } ours = true; try { Object.assign(save, JSON.parse(old)); } catch { /* start fresh */ } location.reload(); return; } } audio.start(); audio.tap(); playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (location.hash === '#walk') walk(); else if (build.started) build.resume(); else build.open(); };
+/** The player makes or changes the character. The name and the looks stay on this device. */
+async function create() { const s = await maker.open(self.now); wear(s); save.self = s; store(); cut(); }
+$('mylook').hidden = !save.self; $('mylook').onclick = async () => { audio.start(); audio.tap(); $('title').hidden = true; await create(); $('title').hidden = false; };
+$('play').onclick = async () => { if (!ours) { const old = kept() ?? (await second); if (old) { try { localStorage.setItem(KEY, old); } catch { /* use it as it is */ } ours = true; try { Object.assign(save, JSON.parse(old)); } catch { /* start fresh */ } location.reload(); return; } } audio.start(); audio.tap(); if (!save.self) { $('title').hidden = true; await create(); } playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (location.hash === '#walk') walk(); else if (build.started) build.resume(); else build.open(); };
 /** The field on foot. The first time, it explains the controls and starts the first job. */
 let shownHow = false;
 const walk = () => {
@@ -454,7 +465,7 @@ function placeCamera(dt: number) {
     camera.position.copy(eye); camera.lookAt(PLACES.rig.x, 15, PLACES.rig.z); return;
   }
   if (build.view) { // the story looks down on the valley
-    const v = build.view, k = v.d * (innerWidth < innerHeight ? 0.56 : 0.47); eye.lerp(new T.Vector3(v.x, k * 1.36, v.z + k * 1.48), Math.min(1, dt * (build.town ? 11 : 3.5))); aim.lerp(new T.Vector3(v.x, 2, v.z), Math.min(1, dt * (build.town ? 11 : 3.5))); camera.position.copy(eye); camera.lookAt(aim); return;
+    const v = build.view, k = v.d * (innerWidth < innerHeight ? 0.56 : 0.47) * (1 + 1.15 * dive * dive * dive), now = dive > 0 ? 1 : Math.min(1, dt * (build.town ? 11 : 3.5)); dive = Math.max(0, dive - dt / 1.9); /* after a flight the camera comes down from the clouds */ eye.lerp(new T.Vector3(v.x, k * 1.36, v.z + k * 1.48), now); aim.lerp(new T.Vector3(v.x, 2, v.z), now); camera.position.copy(eye); camera.lookAt(aim); return;
   }
   const c = hero.car, target = new T.Vector3(me().x, (c ? c.y : hero.y) + (c ? 2 : 1.6), me().z), dist = c ? c.m.length * (c === heli ? 2 : 1.4) + 4.2 + Math.abs(c.v) * 0.05 : 4.6;
   const cp = Math.cos(look.pitch), dir = new T.Vector3(Math.sin(look.yaw) * cp, Math.sin(look.pitch), Math.cos(look.yaw) * cp);
@@ -505,23 +516,29 @@ function hud() {
 }
 
 // ------------------------------------------------------------------ main loop
-let last = 0, frame = 0, slow = 0, saveAt = 0;
+let last = 0, frame = 0, slow = 0, saveAt = 0, shown = '';
 function tick(now: number) {
   requestAnimationFrame(tick);
   const raw = Math.min(0.25, (now - last) / 1000), dt = Math.min(0.05, raw); last = now;
   if (document.hidden) return; if (build.puzzle) { if (playing) audio.music('game'); return; }
   if (!busy) simulate(dt);
+  if (film.on) { film.tick(raw, innerWidth / innerHeight); if (film.on) { stage.draw(film.scene, film.camera, raw); frame++; return; } cut(1, '#f4f9ff'); dive = 1; shown = place(); }
+  if (maker.on) { maker.tick(dt, innerWidth, innerHeight); stage.draw(maker.scene, maker.camera, raw); frame++; return; }
+  // Any other change of place gets a short wipe
+  if (shown !== place()) { if (shown) { cut(); eye.setY(9999); } shown = place(); if (build.view) dive = Math.max(dive, still ? 0.001 : 0.55); }
   placeCamera(dt); if (build.town) { camera.updateMatrixWorld(); build.draw(dt); }
   dark = world.setTime(build.town ? 10.5 : save.hour, new T.Vector3(me().x, Math.max(0, hero.y), me().z).lerp(new T.Vector3(PLACES.rig.x, 0, PLACES.rig.z), playing ? 0 : 1).lerp(new T.Vector3(build.view?.x ?? 0, 0, build.view?.z ?? 0), build.view ? 1 : 0), wx, clock);
   const c = hero.car; lamp.intensity = c ? dark * 160 : 0; if (c) { lamp.position.set(c.x + Math.sin(c.h) * 3, c.y + 1.4, c.z + Math.cos(c.h) * 3); lamp.target.position.set(c.x + Math.sin(c.h) * 20, c.y, c.z + Math.cos(c.h) * 20); }
   if (frame % 2 === 0) { hud(); if (playing) drawMap(); }
   // Keep it smooth on slower phones: lower the resolution first, then drop shadows. Must come before drawing, because resizing clears the screen.
-  if (frame > 60 && !busy) { slow = raw > 0.034 ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 50) { slow = 0; if (ratio > 0.8) { ratio = Math.max(0.75, ratio - 0.3); resize(); } else if (renderer.shadowMap.enabled) { world.sun.castShadow = false; } } }
-  if (!busy || frame % 6 === 0) renderer.render(build.abroad ?? scene, camera);
+  if (frame > 60 && !busy) { slow = raw > 0.034 ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 50) { slow = 0; if (ratio > 1.3) { ratio -= 0.3; resize(); } else if (stage.lower()) { /* simpler drawing */ } else if (ratio > 0.8) { ratio = Math.max(0.75, ratio - 0.3); resize(); } else if (world.sun.castShadow) world.sun.castShadow = false; else simpler(); } }
+  if (!busy || frame % 6 === 0) stage.draw(build.abroad ?? scene, camera, raw, build.view ? 0.9 : 0);
   frame++;
   if (playing && frame % 40 === 0) { if (build.trip.on) audio.music(...tuneAt()); else audio.music(build.on ? 'valley' : me().x < -330 ? 'sea' : 'field'); }
   if (now > saveAt) { saveAt = now + 5000; if (playing) store(); }
 }
+/** Which of the worlds is on the screen. */
+function place() { return playing ? (build.abroad ? `far${build.trip.save.at}` : build.view ? 'above' : 'foot') : 'title'; }
 requestAnimationFrame(tick);
 addEventListener('pagehide', store);
 document.addEventListener('visibilitychange', () => { if (document.hidden && playing) store(); });
@@ -530,4 +547,4 @@ $('loading').remove();
 function tuneAt(): [Mood, number] { const l = build.trip.save.at; return l === -2 ? ['home', 0] : l >= 0 ? ['land', l] : ['valley', 0]; }
 if (!save.muted) setTimeout(() => prepare(...tuneAt()), 400);
 // Used by the automated play test.
-Object.assign(window, { __game: { build, audio, shade, sun: world.sun, record: (m: Mood, n: number) => render(tuneOf(m, n)), screen: onScreen, hero, truck, logger, boat, heli, wx, save, look, traffic, people, info: () => ({ job: job && { id: job.def.id, at: job.at, seed: job.seed, mistakes: job.mistakes, step: step() }, busy, ratio, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), sim: (s: number) => { for (let i = 0; i < s * 30; i++) if (!busy) simulate(1 / 30); hud(); } } });
+Object.assign(window, { __game: { maker, build, audio, stage, film, shade, sun: world.sun, record: (m: Mood, n: number) => render(tuneOf(m, n)), screen: onScreen, hero, truck, logger, boat, heli, wx, save, look, traffic, people, info: () => ({ job: job && { id: job.def.id, at: job.at, seed: job.seed, mistakes: job.mistakes, step: step() }, busy, ratio, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), sim: (s: number) => { for (let i = 0; i < s * 30; i++) if (!busy) simulate(1 / 30); hud(); } } });

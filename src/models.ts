@@ -1,7 +1,9 @@
 import * as T from 'three';
+import { human, type Person, type Sex } from './human';
+import { builtMaterial, kindOf } from './surface';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const flat = new T.MeshLambertMaterial({ vertexColors: true });
+const flat = builtMaterial();
 const glow = new T.MeshBasicMaterial({ vertexColors: true });
 const UP = new T.Vector3(0, 1, 0);
 type V = [number, number, number];
@@ -10,13 +12,16 @@ type V = [number, number, number];
 export class Kit {
   private parts: T.BufferGeometry[] = [];
   add(g: T.BufferGeometry, color: string, p: V = [0, 0, 0], r: V = [0, 0, 0]) {
-    const n = g.index ? g.toNonIndexed() : g;
+    // Round things are smooth, pyramids and boxes have edges. Tree tops get more corners, so that they are round
+    const kind = kindOf(g, color), par = (g as unknown as { parameters?: { radius?: number; detail?: number; radialSegments?: number } }).parameters; if (kind === 1 && g.type === 'IcosahedronGeometry' && par?.detail === 1 && !g.userData.own) g = new T.IcosahedronGeometry(par.radius, 2);
+    const edged = !g.attributes.normal || (/Cone|Cylinder/.test(g.type) && (par?.radialSegments ?? 9) <= 6), n = g.index ? g.toNonIndexed() : g;
     n.deleteAttribute('uv');
     n.applyMatrix4(new T.Matrix4().compose(new T.Vector3(...p), new T.Quaternion().setFromEuler(new T.Euler(...r)), new T.Vector3(1, 1, 1)));
     const c = new T.Color(color), count = n.attributes.position.count, a = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) c.toArray(a, i * 3);
     n.setAttribute('color', new T.BufferAttribute(a, 3));
-    n.computeVertexNormals();
+    n.setAttribute('kind', new T.BufferAttribute(new Float32Array(count).fill(kind), 1));
+    if (edged) n.computeVertexNormals();
     this.parts.push(n);
     return this;
   }
@@ -37,44 +42,12 @@ export class Kit {
 const at = <O extends T.Object3D>(o: O, x: number, y: number, z: number) => { o.position.set(x, y, z); return o; };
 
 // ------------------------------------------------------------------ people
-export interface Person { root: T.Group; pose(phase: number, stride: number, sitting?: boolean): void }
-export function person(coat: string, skin: string, hat = '#f4f4f0', shadow = true): Person {
-  const root = new T.Group(), body = at(new T.Group(), 0, 0.92, 0), dark = '#1f2430';
-  root.add(body);
-  body.add(new Kit()
-    .box(0.4, 0.2, 0.24, coat, 0, 0.02, 0).box(0.46, 0.5, 0.27, coat, 0, 0.35, 0).box(0.475, 0.06, 0.285, '#e8f0a0', 0, 0.24, 0)
-    .box(0.06, 0.38, 0.285, '#e8f0a0', -0.13, 0.42, 0).box(0.06, 0.38, 0.285, '#e8f0a0', 0.13, 0.42, 0)
-    .cyl(0.06, 0.07, 0.1, skin, 0, 0.64, 0).ball(0.135, skin, 0, 0.78, 0.01).box(0.05, 0.05, 0.05, skin, 0, 0.77, 0.145)
-    .box(0.2, 0.05, 0.05, '#9fd4e8', 0, 0.805, 0.115).ball(0.165, hat, 0, 0.82, 0, true).cyl(0.19, 0.19, 0.02, hat, 0, 0.825, 0.03)
-    .box(0.42, 0.05, 0.25, dark, 0, 0.1, 0).mesh({ shadow }));
-  const limb = (x: number, y: number, top: Kit, low: Kit, drop: number) => {
-    const a = at(new T.Group(), x, y, 0), b = at(new T.Group(), 0, drop, 0);
-    a.add(top.mesh({ shadow }), b); b.add(low.mesh({ shadow })); body.add(a);
-    return [a, b] as const;
-  };
-  const leg = (x: number) => limb(x, -0.04, new Kit().box(0.17, 0.46, 0.2, coat, 0, -0.2, 0), new Kit().box(0.155, 0.4, 0.18, coat, 0, -0.2, 0).box(0.16, 0.04, 0.19, '#e8f0a0', 0, -0.2, 0).box(0.16, 0.11, 0.3, '#4a3426', 0, -0.4, 0.05), -0.43);
-  const arm = (x: number) => limb(x, 0.55, new Kit().box(0.13, 0.32, 0.15, coat, 0, -0.14, 0), new Kit().box(0.115, 0.27, 0.13, coat, 0, -0.13, 0).box(0.1, 0.12, 0.11, '#d8c9a4', 0, -0.31, 0), -0.29);
-  const [hipL, kneeL] = leg(0.11), [hipR, kneeR] = leg(-0.11), [shL, elL] = arm(0.3), [shR, elR] = arm(-0.3);
-  return {
-    root,
-    pose(phase, stride, sitting = false) {
-      if (sitting) {
-        body.position.y = 0.55; body.rotation.x = 0;
-        for (const h of [hipL, hipR]) h.rotation.x = -1.45;
-        for (const k of [kneeL, kneeR]) k.rotation.x = 1.2;
-        for (const s of [shL, shR]) s.rotation.x = -1.1;
-        for (const e of [elL, elR]) e.rotation.x = -0.4;
-        return;
-      }
-      const s = Math.sin(phase), swing = Math.min(1, stride);
-      body.position.y = 0.92 + Math.abs(Math.cos(phase)) * 0.05 * swing + (swing < 0.05 ? Math.sin(phase * 0.5) * 0.006 : 0);
-      body.rotation.x = 0.12 * Math.max(0, stride - 0.7);
-      hipL.rotation.x = -s * 0.62 * swing; hipR.rotation.x = s * 0.62 * swing;
-      kneeL.rotation.x = Math.max(0, Math.sin(phase + 2.2)) * 1.05 * swing; kneeR.rotation.x = Math.max(0, -Math.sin(phase + 2.2)) * 1.05 * swing;
-      shL.rotation.x = s * 0.55 * swing; shR.rotation.x = -s * 0.55 * swing;
-      elL.rotation.x = elR.rotation.x = -0.25 - 0.7 * Math.max(0, stride - 0.5);
-    },
-  };
+export type { Person } from './human';
+const HATS = ['#ffffff', '#f4f4f0', '#d9d9d6', '#ffcf33', '#e6b422', '#ff6a2b'], HAIRS = ['#2a1b12', '#1a1412', '#4a2f1d', '#7a3b1e', '#6b5a4a', '#a8793f'], TROUSERS = ['#33415c', '#3a3f49', '#5a4a3a', '#24304a', '#6a6f63'];
+/** Someone in the colours that the caller gives. With a hard hat it is a worker in a coverall with bands, else somebody from the town. */
+export function person(coat: string, skin: string, hat = '#f4f4f0', shadow = true, sex?: Sex): Person {
+  let n = 7; for (const c of coat + skin + hat) n = (n * 31 + c.charCodeAt(0)) >>> 0; const work = HATS.includes(hat), who: Sex = sex ?? (n % 5 < 2 ? 'woman' : 'man');
+  return human({ sex: who, skin, hair: work ? HAIRS[n % HAIRS.length] : hat, long: who === 'woman', top: coat, sleeve: coat, low: work ? coat : TROUSERS[n % TROUSERS.length], boots: n % 3 ? '#5a3c28' : '#2a2622', bands: work, hat: work ? hat : null, glasses: work && n % 4 === 0 }, shadow);
 }
 
 // ------------------------------------------------------------------ vehicles

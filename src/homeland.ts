@@ -1,5 +1,7 @@
 /** The player's own country from above: a city that grows with every project, with roads, cars and planes. */
 import * as T from 'three';
+import { groundMaterial, mirrorSky } from './surface';
+import { clouds, drift } from './air';
 import { MAKE } from './abroad';
 import { makeBoard, type Screen } from './board';
 import { play } from './chime';
@@ -79,14 +81,14 @@ function ministry(step: number): Obj {
 }
 
 function makeScene() {
-  const scene = new T.Scene(), sun = new T.DirectionalLight('#fff4dc', 2.5), M = new T.Matrix4(), Q = new T.Quaternion(), UP = new T.Vector3(0, 1, 0), P = new T.Vector3(), S = new T.Vector3(); scene.background = new T.Color('#bfe3f2'); scene.fog = new T.Fog('#bfe3f2', 150, 360);
-  scene.add(sun, sun.target, new T.HemisphereLight('#dff1ff', '#b99a72', 1.6)); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06; Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 260 });
+  const scene = new T.Scene(), sun = new T.DirectionalLight('#fff4dc', 2.5), M = new T.Matrix4(), Q = new T.Quaternion(), UP = new T.Vector3(0, 1, 0), P = new T.Vector3(), S = new T.Vector3(); scene.background = new T.Color('#bfe3f2'); scene.fog = new T.Fog('#bfe3f2', 150, 360); mirrorSky(scene);
+  scene.add(sun, sun.target, new T.HemisphereLight('#dff1ff', '#b99a72', 1.6)); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06; Object.assign(sun.shadow.camera, { left: -48, right: 48, top: 48, bottom: -48, near: 10, far: 260 });
   const now = new Map<string, { key: string; o: Obj }>(), pops: { o: T.Object3D; t: number }[] = [], r = rng(77); let roads: T.Mesh | null = null, ready = false, used: { x: number; z: number }[] = [], traffic = 0, roadKey = '', ghost: { o: T.Object3D; plate: T.Mesh } | null = null, clear: { x: number; z: number; w: number } | null = null, lifted = -1, seen: N.Nation | null = null, grow = () => {}; const garden = makeGarden(scene);
-  const trees: { x: number; z: number; s: number; cell: number }[] = []; let wood!: T.InstancedMesh, fleet!: T.InstancedMesh;
+  const shade = clouds(400, 400); scene.add(shade); const trees: { x: number; z: number; s: number; cell: number }[] = []; let wood!: T.InstancedMesh, fleet!: T.InstancedMesh;
   function start() {
     ready = true; const g = new T.PlaneGeometry(560, 520, 70, 65).rotateX(-Math.PI / 2), p = g.attributes.position, col = new Float32Array(p.count * 3), A = new T.Color('#86c25a'), B = new T.Color('#a5cf6c'), H = new T.Color('#5d9d4e'), C = new T.Color();
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), far = Math.max(0, Math.hypot(x, z) - 160), hill = Math.min(1, far / 70) * (14 + 10 * Math.sin(x * 0.045) * Math.cos(z * 0.05)); p.setY(i, hill - 0.03); C.copy(A).lerp(B, 0.5 + 0.25 * Math.sin(x * 0.08) + 0.25 * Math.sin(z * 0.07 + x * 0.03)).lerp(H, Math.min(1, hill / 12)); C.toArray(col, i * 3); }
-    g.setAttribute('color', new T.BufferAttribute(col, 3)); g.computeVertexNormals(); const land = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true })); land.receiveShadow = true; scene.add(land);
+    g.setAttribute('color', new T.BufferAttribute(col, 3)); g.computeVertexNormals(); const land = new T.Mesh(g, groundMaterial()); land.receiveShadow = true; scene.add(land);
     // Every free block is a little wood until something is built there; beyond the grid the woods go on
     N.CELLS.forEach((c, k) => { const w = N.cellAt(c); for (let i = 0; i < 3; i++) trees.push({ x: w.x + (r() - 0.5) * 15, z: w.z + (r() - 0.5) * 14, s: 0.8 + r() * 0.8, cell: k }); }); for (let i = 0; i < 6; i++) trees.push({ x: N.AIRPORT.x + (r() - 0.5) * 60, z: N.AIRPORT.z + (r() - 0.5) * 12, s: 1, cell: -1 }); for (let i = 0; i < 260; i++) { const a = r() * 6.283, d = 125 + r() * 45; trees.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s: 1 + r(), cell: -2 }); }
     const one = leafy(new Kit(), 0, 0, 1.1).mesh(); wood = new T.InstancedMesh(one.geometry, one.material, trees.length); wood.castShadow = true; wood.frustumCulled = false; scene.add(wood);
@@ -119,7 +121,7 @@ function makeScene() {
       grow = () => { trees.forEach((q, i) => { const gone = hidden(q, i), y = q.cell === -2 ? Math.min(1, Math.max(0, Math.hypot(q.x, q.z) - 160) / 70) * 8 : 0; wood.setMatrixAt(i, M.compose(P.set(q.x, y, q.z), Q.setFromAxisAngle(UP, i), S.setScalar(gone ? 0 : q.s))); }); wood.instanceMatrix.needsUpdate = true; }; grow(); traffic = N.cars(n);
     },
     tick(t: number, dt: number, calm: boolean, focus: { x: number; z: number }) {
-      if (!ready) return; sun.position.set(focus.x + 46, 78, focus.z + 40); sun.target.position.set(focus.x, 0, focus.z); for (const v of now.values()) v.o.userData.tick?.(t, dt);
+      if (!ready) return; if (!calm) drift(shade, t); sun.position.set(focus.x + 46, 78, focus.z + 40); sun.target.position.set(focus.x, 0, focus.z); for (const v of now.values()) v.o.userData.tick?.(t, dt);
       for (let i = pops.length - 1; i >= 0; i--) { const q = pops[i]; q.t += dt * (calm ? 9 : 1.4); const k = Math.min(1, q.t); q.o.scale.y = k === 1 ? 1 : Math.max(0.001, 1 - (1 - k) ** 3 + 0.18 * Math.sin(k * Math.PI)); if (k === 1) pops.splice(i, 1); }
       // Every car drives around a block, on the right side of the road
       const hx = N.PITCH.x / 2 - 1, hz = N.PITCH.z / 2 - 1, all = 4 * (hx + hz); fleet.count = traffic;
