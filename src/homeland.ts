@@ -8,6 +8,7 @@ import { about, short } from './land';
 import { rng } from './match';
 import { Kit } from './models';
 import * as N from './nation';
+import { RIG } from './partners';
 import { COIN } from './portrait';
 import { ARROW, GLOBE, side } from './town';
 import { flowers, leafy, windows } from './vale';
@@ -140,7 +141,7 @@ export interface HomeHost {
   income(): { name: string; perMinute: number } | null;
   abroad(): void; busy(): boolean;
   /** Towns of other players. `visit`: what the player does while looking at one. */
-  neighbours: (() => void) | null; visit(what: 'like' | 'gift' | 'next' | 'back'): void;
+  neighbours: (() => void) | null; field(): void; visit(what: 'like' | 'gift' | 'next' | 'back'): void;
 }
 /** Somebody else's town. It can be looked at, but not changed. */
 export interface Guest { nation: N.Nation; name: string; level: number; likes: number; liked: boolean; given: boolean }
@@ -151,7 +152,7 @@ export function makeHomeland(h: HomeHost) {
   /** The camera moves back while a building is in the hand, so that free places come into view. */
   let back = 1;
   let hand: Hand | null = null, picking = false, spots: ReturnType<typeof places> | null = null;
-  root.innerHTML = `<div class="pins"></div><header><button class="walk lv" data-do="level"></button><span class="chip" id="n-people">${PEOPLE}<b></b></span><span class="chip" id="n-coins">${COIN}<b></b></span><b class="where"></b></header>${side([['world', GLOBE, 'World'], ['decor', ICON.tree, 'Place'], ...(h.neighbours ? [['towns', PEOPLE.replace('class="ico"', ''), 'Towns'] as [string, string, string]] : [])])}<p class="b-tip" role="status"></p><footer><div class="stores"></div><div class="nowbar"></div></footer>`;
+  root.innerHTML = `<div class="pins"></div><header><button class="walk lv" data-do="level"></button><span class="chip" id="n-people">${PEOPLE}<b></b></span><span class="chip" id="n-coins">${COIN}<b></b></span><b class="where"></b></header>${side([['world', GLOBE, 'World'], ['decor', ICON.tree, 'Place'], ...(h.neighbours ? [['towns', PEOPLE.replace('class="ico"', ''), 'Towns'], ['field', RIG, 'Field']] as [string, string, string][] : [])])}<p class="b-tip" role="status"></p><footer><div class="stores"></div><div class="nowbar"></div></footer>`;
   const reach = () => Math.min(N.RINGS, 1 + Math.max(0, ...[N.hallOf(n), n.port, ...n.lots.map((l) => l.at)].map((c) => (c ? Math.max(Math.abs(c.i), Math.abs(c.j)) : 0))));
   const b = makeBoard(root, { screen: h.screen, calm: h.calm, origin: { x: 0, z: 0 }, dist: () => (innerWidth < innerHeight ? 66 : 54) * back, clamp(g) { const m = reach() * 20 + 6; g.x = Math.min(m, Math.max(-m, g.x)); g.z = Math.min(m + 12, Math.max(-m, g.z)); }, click: (k, id) => { if (!h.busy()) act(k, id); },
     ground(x, y) { if (h.busy() || guest) return; if (hand) { const w = under(x, y); aim(w.x, w.z); return; } if (picking) { picking = false; barKey = ''; return; }
@@ -224,7 +225,7 @@ export function makeHomeland(h: HomeHost) {
     if (id === 'put') { void putDown(); return; } if (id === 'done') { release(); return; } if (id === 'turn') { if (hand) { hand.turn = (hand.turn + (long(hand) ? 2 : 1)) % (isLot(hand) ? 4 : 8); view.holdAt(hand.x, hand.z, angle(hand), hand.ok, half(hand)); } return; }
     if (id === 'drop') { if (hand?.w === 'shift') n.extras.splice(hand.n, 1); else if (hand?.w === 'wild') (n.gone ??= []).push(hand.tree); else return; release(); h.store(); tip('Removed.'); return; } if (id === 'decor') { const was = picking; release(); picking = !was; return; } if (id.startsWith('pick-')) { startExtra(id.slice(5) as N.ExtraId); return; }
     if (hand || picking) release();
-    if (id === 'build') void make(plan()); else if (id === 'other') { idea++; const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'show') { const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'abroad') h.abroad(); else if (id === 'world') h.world(); else if (id === 'towns') h.neighbours?.(); else if (id === 'level') tip(h.rank());
+    if (id === 'build') void make(plan()); else if (id === 'other') { idea++; const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'show') { const w = where(plan()); b.look(w.x, w.z + 8); } else if (id === 'abroad') h.abroad(); else if (id === 'world') h.world(); else if (id === 'towns') h.neighbours?.(); else if (id === 'field') h.field(); else if (id === 'level') tip(h.rank());
   }
   return {
     scene: view.scene, tip, /** Something is in the player's hand. */ get holding() { return !!hand || picking || !!guest; },

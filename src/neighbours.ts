@@ -9,7 +9,7 @@ export const available = !/claude/.test(globalThis.location?.hostname ?? '');
 const FIRST = ['Golden', 'Silver', 'Copper', 'Amber', 'Emerald', 'Crimson', 'Northern', 'Southern', 'Eastern', 'Western', 'Bright', 'Quiet', 'Brave', 'Lucky', 'Clever', 'Mighty', 'Sunny', 'Stormy', 'Deep', 'Grand', 'Swift', 'Royal', 'Ancient', 'Polar'];
 const SECOND = ['Falcon', 'Camel', 'Dolphin', 'Tiger', 'Bear', 'Eagle', 'Turtle', 'Wolf', 'Lynx', 'Whale', 'Panther', 'Heron', 'Fox', 'Bison', 'Otter', 'Crane', 'Derrick', 'Anchor', 'Compass', 'Lantern', 'River', 'Mountain', 'Harbour', 'Comet'];
 export interface Name { a: number; b: number; tag?: number }
-const int = (v: unknown, lo: number, hi: number, or = lo) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : or);
+export const int = (v: unknown, lo: number, hi: number, or = lo) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : or);
 export const nameOf = (n: Name) => `${FIRST[int(n.a, 0, 23)]} ${SECOND[int(n.b, 0, 23)]}${n.tag ? ` ${int(n.tag, 10, 99)}` : ''}`;
 export const newName = (): Name => ({ a: Math.floor(Math.random() * 24), b: Math.floor(Math.random() * 24) });
 /** The key stays on the phone. Whoever has it owns the town. */
@@ -39,12 +39,12 @@ export function unpack(raw: unknown): N.Nation {
 
 // ---- calls
 export interface Town extends Name { id: string; level: number; done: number; likes: number; liked: boolean; given: boolean }
-async function call(fn: string, body: Record<string, unknown>): Promise<unknown> {
+export async function call(fn: string, body: Record<string, unknown>): Promise<unknown> {
   const r = await fetch(`${URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(9000) });
   if (!r.ok) throw Error(((await r.json().catch(() => ({}))) as { message?: string }).message ?? 'no answer');
   const t = await r.text(); return t ? JSON.parse(t) : null;
 }
-const name = (r: Record<string, unknown>): Name => ({ a: int(r.a, 0, 23), b: int(r.b, 0, 23), tag: int(r.tag, 10, 99, 10) });
+export const name = (r: Record<string, unknown>): Name => ({ a: int(r.a, 0, 23), b: int(r.b, 0, 23), tag: int(r.tag, 10, 99, 10) });
 export const join = async (secret: string, n: Name): Promise<Name> => name((await call('join_game', { secret, a: n.a, b: n.b })) as Record<string, unknown>);
 export const save = (secret: string, n: N.Nation, level: number) => call('save_town', { secret, town: pack(n), level, done: n.done });
 export async function list(secret: string): Promise<Town[]> { const r = await call('list_towns', { secret }); return (Array.isArray(r) ? r : []).slice(0, 12).filter((q) => /^[0-9a-f-]{36}$/.test(String(q?.id))).map((q) => ({ ...name(q), id: q.id as string, level: int(q.level, 1, 9999), done: int(q.done, 0, 100000), likes: int(q.likes, 0, 1e7), liked: q.liked === true, given: q.given === true })); }
