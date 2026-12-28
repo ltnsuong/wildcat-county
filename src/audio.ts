@@ -1,3 +1,4 @@
+import { buzz } from './native';
 /** Small synthesised sounds. Browsers only allow audio after the first tap. */
 let ctx: AudioContext | null = null, master: GainNode, engine: OscillatorNode, engineGain: GainNode, windGain: GainNode, rainGain: GainNode;
 export const audio = {
@@ -40,7 +41,7 @@ export const audio = {
   good() { [523, 659, 784].forEach((f, i) => this.tone(f, 0.25, i * 0.09, 'triangle')); },
   bad() { this.tone(170, 0.3, 0, 'square', 0.12); },
   step() { this.tone(95 + Math.random() * 25, 0.05, 0, 'triangle', 0.1); },
-  bump() { this.tone(70, 0.2, 0, 'square', 0.22); },
+  bump() { buzz('heavy'); this.tone(70, 0.2, 0, 'square', 0.22); },
   done() { [392, 523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.5, i * 0.13, 'triangle')); },
   alarm() { this.tone(880, 0.2, 0, 'square', 0.07); this.tone(660, 0.2, 0.25, 'square', 0.07); },
 };

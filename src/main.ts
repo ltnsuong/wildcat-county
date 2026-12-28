@@ -514,6 +514,7 @@ function tick(now: number) {
 }
 requestAnimationFrame(tick);
 addEventListener('pagehide', store);
+document.addEventListener('visibilitychange', () => { if (document.hidden && playing) store(); });
 $('loading').remove();
 // Used by the automated play test.
 Object.assign(window, { __game: { build, screen: onScreen, hero, truck, logger, boat, heli, wx, save, look, traffic, people, info: () => ({ job: job && { id: job.def.id, at: job.at, seed: job.seed, mistakes: job.mistakes, step: step() }, busy, ratio, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), sim: (s: number) => { for (let i = 0; i < s * 30; i++) if (!busy) simulate(1 / 30); hud(); } } });

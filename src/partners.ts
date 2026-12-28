@@ -1,3 +1,4 @@
+import { native, SITE } from './native';
 /** The screens of the shared field: find one, invite friends, pay, watch it produce. */
 import { play } from './chime';
 import { about, short } from './land';
@@ -39,7 +40,7 @@ export function makePartners(h: PartnersHost) {
     else await show('The field is empty', `You paid ${$n(f.paid)} and earned ${$n(f.earned)}. Leave this field and start the next one with your partners!`);
   }
   async function share(f: F.Field) {
-    const url = `${location.origin}${location.pathname}#field=${f.code}`, text = `Join my oil field in Wildcat County. Field number ${f.code}`; let done = '';
+    const url = `${native ? SITE : location.origin + location.pathname}#field=${f.code}`, text = `Join my oil field in Wildcat County. Field number ${f.code}`; let done = '';
     try { if (navigator.share) { await navigator.share({ title: 'Wildcat County', text, url }); return; } await navigator.clipboard.writeText(`${text}: ${url}`); done = '<p><b>The invitation is copied.</b> Paste it into a message.</p>'; } catch (e) { if ((e as Error).name === 'AbortError') return; }
     await h.card(`<div class="card"><h2>Invite friends</h2><p>Field number</p><p class="reward">${f.code}</p>${done}<p class="ask">Your friends open Shared field on the world map and type this number. Up to five players can own a field.</p><button class="go" data-v="1">Go on</button></div>`);
   }

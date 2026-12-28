@@ -1,0 +1,12 @@
+{
+	"appId": "io.github.ltnsuong.wildcatcounty",
+	"appName": "Wildcat County",
+	"webDir": "dist",
+	"backgroundColor": "#1f6f63",
+	"ios": {
+		"contentInset": "never",
+		"backgroundColor": "#1f6f63",
+		"scrollEnabled": false
+	},
+	"packageClassList": []
+}
