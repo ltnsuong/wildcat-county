@@ -1,6 +1,10 @@
 import { buzz } from './native';
+import { makeMusic, type Mood } from './music';
 /** Small synthesised sounds. Browsers only allow audio after the first tap. */
-let ctx: AudioContext | null = null, master: GainNode, engine: OscillatorNode, engineGain: GainNode, windGain: GainNode, rainGain: GainNode;
+let ctx: AudioContext | null = null, master: GainNode, engine: OscillatorNode, engineGain: GainNode, windGain: GainNode, rainGain: GainNode, tunes: ReturnType<typeof makeMusic>;
+// Silent while the game is in the background. A phone call can also stop the sound; the next touch brings it back.
+if (typeof document !== 'undefined') { document.addEventListener('visibilitychange', () => { if (ctx) void (document.hidden ? ctx.suspend() : ctx.resume()).catch(() => 0); });
+addEventListener('pointerdown', () => { if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => 0); }, true); }
 export const audio = {
   muted: false,
   start() {
@@ -13,18 +17,21 @@ export const audio = {
       engine.connect(low).connect(engineGain).connect(master); engine.start();
       const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
       let last = 0; for (let i = 0; i < d.length; i++) { last = 0.985 * last + 0.015 * (Math.random() * 2 - 1); d[i] = last * 3; }
-      const wind = ctx.createBufferSource(); wind.buffer = buf; wind.loop = true; windGain = ctx.createGain(); windGain.gain.value = 0.16; wind.connect(windGain).connect(master); wind.start();
+      const wind = ctx.createBufferSource(); wind.buffer = buf; wind.loop = true; windGain = ctx.createGain(); windGain.gain.value = 0; wind.connect(windGain).connect(master); wind.start();
       const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
       const rain = ctx.createBufferSource(), hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1400; rain.buffer = nb; rain.loop = true; rainGain = ctx.createGain(); rainGain.gain.value = 0; rain.connect(hp).connect(rainGain).connect(master); rain.start();
+      const quiet = ctx.createGain(); quiet.gain.value = 0.8; quiet.connect(master); tunes = makeMusic(ctx, quiet);
     } catch { ctx = null; }
   },
   mute(on: boolean) { this.muted = on; if (ctx) master.gain.setTargetAtTime(on ? 0 : 0.5, ctx.currentTime, 0.05); },
+  /** Each place has its own tune. Nothing is prepared while the sound is off. */
+  music(mood: Mood, n = 0) { if (ctx && !this.muted) tunes.play(mood, n); }, get tune() { return ctx ? tunes.now : ''; },
   drive(speed: number, on: boolean) {
     if (!ctx) return;
     engine.frequency.setTargetAtTime(42 + (Math.abs(speed) % 9.5) * 5 + Math.abs(speed) * 2, ctx.currentTime, 0.08);
     engineGain.gain.setTargetAtTime(on ? 0.16 : 0, ctx.currentTime, 0.12);
   },
-  weather(rain: number, wind: number) { if (!ctx) return; rainGain.gain.setTargetAtTime(rain * 0.13, ctx.currentTime, 0.6); windGain.gain.setTargetAtTime(0.1 + wind * 0.045, ctx.currentTime, 0.6); },
+  weather(rain: number, wind: number) { if (!ctx) return; rainGain.gain.setTargetAtTime(rain * 0.13, ctx.currentTime, 0.6); windGain.gain.setTargetAtTime(Math.max(0, wind - 6) * 0.02, ctx.currentTime, 0.6); },
   thunder() {
     if (!ctx) return;
     const len = 2.6, b = ctx.createBuffer(1, ctx.sampleRate * len, ctx.sampleRate), d = b.getChannelData(0); let l = 0;

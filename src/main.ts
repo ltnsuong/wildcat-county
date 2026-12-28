@@ -8,6 +8,8 @@ import { freshVale, makeBuild, type ValeSave } from './build';
 import * as E from './eng';
 import { JOBS, leakAt, swimmerAt, type JobDef, type Step } from './jobs';
 import { MINI } from './town';
+import { pickShadows } from './shadows';
+import { prepare, render, tuneOf, type Mood } from './music';
 import { loggingTruck, person, pickup, type CarModel, type Person } from './models';
 import { makeWeather, SKIES, type Sky } from './weather';
 import { crewBoat, helicopter, SEA, seaState, waveAt } from './offshore';
@@ -34,7 +36,7 @@ const done = () => JOBS.filter((j) => save.stars[j.id]).length;
 // ------------------------------------------------------------------ scene
 const renderer = new T.WebGLRenderer({ canvas: $<HTMLCanvasElement>('view'), antialias: true, powerPreference: 'high-performance' });
 let ratio = Math.min(devicePixelRatio, 1.75);
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
+renderer.shadowMap.enabled = true; const shade = pickShadows(renderer, (k) => /#shadow=(plain|none)/.exec(location.hash)?.[1] === 'none' || (/#shadow=plain/.test(location.hash) && k === T.PCFShadowMap)); // the address is for tests
 renderer.toneMapping = T.NoToneMapping;
 const camera = new T.PerspectiveCamera(62, 1, 0.3, 1000);
 const world = buildWorld(), { scene } = world;
@@ -502,7 +504,7 @@ let last = 0, frame = 0, slow = 0, saveAt = 0;
 function tick(now: number) {
   requestAnimationFrame(tick);
   const raw = Math.min(0.25, (now - last) / 1000), dt = Math.min(0.05, raw); last = now;
-  if (document.hidden || build.puzzle) return;
+  if (document.hidden) return; if (build.puzzle) { if (playing) audio.music('game'); return; }
   if (!busy) simulate(dt);
   placeCamera(dt); if (build.town) { camera.updateMatrixWorld(); build.draw(dt); }
   dark = world.setTime(build.town ? 10.5 : save.hour, new T.Vector3(me().x, Math.max(0, hero.y), me().z).lerp(new T.Vector3(PLACES.rig.x, 0, PLACES.rig.z), playing ? 0 : 1).lerp(new T.Vector3(build.view?.x ?? 0, 0, build.view?.z ?? 0), build.view ? 1 : 0), wx, clock);
@@ -512,11 +514,15 @@ function tick(now: number) {
   if (frame > 60 && !busy) { slow = raw > 0.034 ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 50) { slow = 0; if (ratio > 0.8) { ratio = Math.max(0.75, ratio - 0.3); resize(); } else if (renderer.shadowMap.enabled) { world.sun.castShadow = false; } } }
   if (!busy || frame % 6 === 0) renderer.render(build.abroad ?? scene, camera);
   frame++;
+  if (playing && frame % 40 === 0) { if (build.trip.on) audio.music(...tuneAt()); else audio.music(build.on ? 'valley' : me().x < -330 ? 'sea' : 'field'); }
   if (now > saveAt) { saveAt = now + 5000; if (playing) store(); }
 }
 requestAnimationFrame(tick);
 addEventListener('pagehide', store);
 document.addEventListener('visibilitychange', () => { if (document.hidden && playing) store(); });
 $('loading').remove();
+/** The tune of the place where the player builds: the valley, a country, or home. */
+function tuneAt(): [Mood, number] { const l = build.trip.save.at; return l === -2 ? ['home', 0] : l >= 0 ? ['land', l] : ['valley', 0]; }
+if (!save.muted) setTimeout(() => prepare(...tuneAt()), 400);
 // Used by the automated play test.
-Object.assign(window, { __game: { build, screen: onScreen, hero, truck, logger, boat, heli, wx, save, look, traffic, people, info: () => ({ job: job && { id: job.def.id, at: job.at, seed: job.seed, mistakes: job.mistakes, step: step() }, busy, ratio, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), sim: (s: number) => { for (let i = 0; i < s * 30; i++) if (!busy) simulate(1 / 30); hud(); } } });
+Object.assign(window, { __game: { build, audio, shade, sun: world.sun, record: (m: Mood, n: number) => render(tuneOf(m, n)), screen: onScreen, hero, truck, logger, boat, heli, wx, save, look, traffic, people, info: () => ({ job: job && { id: job.def.id, at: job.at, seed: job.seed, mistakes: job.mistakes, step: step() }, busy, ratio, calls: renderer.info.render.calls, tris: renderer.info.render.triangles }), sim: (s: number) => { for (let i = 0; i < s * 30; i++) if (!busy) simulate(1 / 30); hud(); } } });

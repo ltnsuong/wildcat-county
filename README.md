@@ -97,4 +97,8 @@ Limits: the money on the phone is not checked, so a cheater can pay with money t
 
 **iPhone app.** `ios/` holds the Xcode project; `ios/README.md` explains how to try it and how to send it to Apple.
 
+**Music.** Original tunes, written as notes in `src/music.ts` and worked out on the phone, so there are no audio files and no rights of others. The valley, home, the field, the sea and the mini games have their own tune, and every country has its own key, speed, chords and instrument. The speaker button turns everything off. `tests/music.cjs` follows the tune from place to place.
+
+**Shadows.** At the start the game draws a small test shadow (`src/shadows.ts`). Where the graphics chip gets it wrong, as in the iPhone simulator, it uses plain shadows or none.
+
 **On a phone.** A new player starts in the valley; the field on foot is behind "Walk", which explains its controls the first time (`#walk` in the address starts there, for the tests). Talks go on with a tap anywhere, locked buttons stay hidden until they work, and the views from above have a sound button. Countries show an arrow only for the suggestion, for what is not automatic yet and for the three cheapest upgrades; a tap on any well or building opens it as well. The clock of an accident stops while another app is in front. `node tests/phone.cjs <folder>` plays the first minute.
