@@ -1,5 +1,6 @@
 import gzip,json,struct,numpy as np
-A='/tmp/claude-0/s/042399387006/scratchpad/npm/ara3d-data/package/assets/'
+import sys
+A=sys.argv[1].rstrip('/')+'/' # the folder package/assets of the npm package ara3d-data
 def pack(f):
     b=gzip.decompress(open(A+f,'rb').read()); n=struct.unpack('<I',b[4:8])[0]; h=json.loads(b[8:8+n]); s=(8+n+3)//4*4
     T={'Uint32Array':np.uint32,'Uint8Array':np.uint8,'Float32Array':np.float32,'Uint16Array':np.uint16}

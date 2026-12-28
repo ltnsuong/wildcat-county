@@ -108,6 +108,7 @@ for (const k of ['valley', 'travel', 'jobs', 'games'] as const) $(k).innerHTML =
 $('valley').onclick = () => { if (!busy && playing) { audio.start(); build.open(); } };
 
 // ------------------------------------------------------------------ job marker
+if (quick) { simpler(); ratio = 0.3; resize(); world.sun.castShadow = false; }
 const beacon = new T.Group(), light = new T.MeshBasicMaterial({ color: '#ff5a36', transparent: true, opacity: 0.32, side: T.DoubleSide, depthWrite: false, fog: false }), arrow = new T.Mesh(new T.ConeGeometry(0.4, 0.8, 4).rotateX(Math.PI), new T.MeshBasicMaterial({ color: '#ff5a36' }));
 { const col = new T.Mesh(new T.CylinderGeometry(1, 1, 60, 20, 1, true), light); col.position.y = 30; const ring = new T.Mesh(new T.TorusGeometry(1.15, 0.1, 8, 28).rotateX(Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffd76a' })); ring.position.y = 0.2; beacon.add(col, ring, arrow); beacon.visible = false; scene.add(beacon); }
 

@@ -101,4 +101,20 @@ Limits: the money on the phone is not checked, so a cheater can pay with money t
 
 **Shadows.** At the start the game draws a small test shadow (`src/shadows.ts`). Where the graphics chip gets it wrong, as in the iPhone simulator, it uses plain shadows or none.
 
+**One layout of buttons.** `frame` in `src/town.ts` builds the same frame for the valley, the countries and the home country. Top bar: level, place, money, sound; the goods in the tanks below it. Card at the bottom: the one thing to do now. Bar under the thumb: where to go, always in the order World, Home, Games, Clients, Walk. With the phone on its side the bar stands at the right edge. The field on foot uses the same pictures for its buttons. The CSS is at the end of `src/style.css`.
+
+**Real materials.** `src/surface.ts` holds the materials: ground with the grain of photographed sand and soil, paint with dust, glass, water. `src/leaves.ts` turns every round green shape of a `Kit` into a crown of leaf cards, and makes palms, spruces, grass, mountains with snow, and yards and dirt roads with ragged edges. `src/stage.ts` finishes the picture (light, colour, soft distance) and gets simpler by itself on a slow phone. The place still is not a photo: houses and machines are simple shapes.
+
+**People.** `src/human.ts` draws rigged people from `src/people.json`; `src/maker.ts` is the screen where the player makes the own character (man or woman, skin, hair, uniform, hat, glasses, name) before the first game; `src/me.ts` keeps it, on this device only. `src/photo.ts` takes the portraits of the clients from the same people.
+
+**Flights and wipes.** `src/film.ts` shows the flight between countries, a tap ends it.
+
 **On a phone.** A new player starts in the valley; the field on foot is behind "Walk", which explains its controls the first time (`#walk` in the address starts there, for the tests). Talks go on with a tap anywhere, locked buttons stay hidden until they work, and the views from above have a sound button. Countries show an arrow only for the suggestion, for what is not automatic yet and for the three cheapest upgrades; a tap on any well or building opens it as well. The clock of an accident stops while another app is in front. `node tests/phone.cjs <folder>` plays the first minute.
+
+## Pictures and shapes from others
+
+- People: MakeHuman base mesh, skins and clothes, CC0, taken from the npm package `ara3d-data`. To rebuild: `python3 tools/people/bake.py <ara3d-data/assets>` writes `raw.json`, then `node tools/people/pack.mjs` (needs `meshoptimizer`).
+- Ground: photos from Poly Haven, CC0, taken from the npm package `aframe-enviropacks`. To rebuild: `tools/ground/make.py`.
+- Leaves, needles, fronds and grass are drawn by the game itself.
+
+Tests that check rules and not pictures run faster with `node -r ./tests/quick.cjs tests/<name>.cjs …`.
