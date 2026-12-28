@@ -29,7 +29,7 @@ const sql = (q, vars = {}) => execFileSync('psql', ['-qAtX', '-v', 'ON_ERROR_STO
     const before = await money(two); lose = true; await payAll(two); await news(two); await wait(two, 300); if (!(await two.isVisible('#modal .venture'))) await p_open(two); await news(two, 'dome'); need((await money(two)) === before - 3750, `lost answer: ${before} ${await money(two)}`);
     await tap(two, 2); await inside(two, 'say'); await tap(two, 3); need(/I pay the next part/.test(await text(two)), 'not said');
     // They drill until they find oil, and see dry wells
-    sql("update game.fields set dry = 0"); let wells = 0; while (+sql(`select stage from game.fields where code = ${code}`) === 1 && wells++ < 4) await payAll(two, `well${wells}`); await inside(two, 'found');
+    sql("update game.fields set dry = 0"); let wells = 0; while (+sql(`select stage from game.fields where code = ${code}`) === 1 && wells++ < 4) { await two.evaluate(() => { __game.save.money = Math.max(__game.save.money, 30000); }); /* dry wells must not leave the player without money */ await payAll(two, `well${wells}`); } await inside(two, 'found');
     await p_close(one); await p_open(one); await news(one, 'news'); need(/Appraisal/.test(await text(one)) && /I pay the next part/.test(await text(one)), 'the first player sees old news'); await payAll(one, 'size'); await payAll(one, 'wells'); await payAll(one, 'first-oil'); await inside(one, 'producing'); need(/produces oil/.test(await text(one)), 'no production: ' + (await text(one)).slice(0, 200));
     await tap(one, 3); need(await one.isDisabled('#modal [data-v="3"]'), 'wells twice a day');
     // A day later the income is there, by share
