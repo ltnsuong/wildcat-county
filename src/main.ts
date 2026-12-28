@@ -99,8 +99,8 @@ $('games').innerHTML = MINI.replace(/^<button[^>]*>|<i><\/i><\/button>$/g, ''); 
 $('valley').onclick = () => { if (!busy && playing) { audio.start(); build.open(); } };
 
 // ------------------------------------------------------------------ job marker
-const beacon = new T.Group();
-{ const mat = new T.MeshBasicMaterial({ color: '#ff5a36', transparent: true, opacity: 0.32, side: T.DoubleSide, depthWrite: false, fog: false }); const col = new T.Mesh(new T.CylinderGeometry(1, 1, 60, 20, 1, true), mat); col.position.y = 30; const ring = new T.Mesh(new T.TorusGeometry(1.15, 0.1, 8, 28).rotateX(Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffd76a' })); ring.position.y = 0.2; beacon.add(col, ring); beacon.visible = false; scene.add(beacon); }
+const beacon = new T.Group(), light = new T.MeshBasicMaterial({ color: '#ff5a36', transparent: true, opacity: 0.32, side: T.DoubleSide, depthWrite: false, fog: false }), arrow = new T.Mesh(new T.ConeGeometry(0.4, 0.8, 4).rotateX(Math.PI), new T.MeshBasicMaterial({ color: '#ff5a36' }));
+{ const col = new T.Mesh(new T.CylinderGeometry(1, 1, 60, 20, 1, true), light); col.position.y = 30; const ring = new T.Mesh(new T.TorusGeometry(1.15, 0.1, 8, 28).rotateX(Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffd76a' })); ring.position.y = 0.2; beacon.add(col, ring, arrow); beacon.visible = false; scene.add(beacon); }
 
 // ------------------------------------------------------------------ input
 const keys = new Set<string>(), stick = { x: 0, y: 0, id: -1, ox: 0, oy: 0 }, look = { id: -1, x: 0, y: 0, yaw: 0, pitch: 0.28, idle: 9 }, pedal = { gas: false, brake: false };
@@ -144,6 +144,7 @@ function startJob(def: JobDef) {
   const run = save.runs[def.id] ?? 0, seed = run * 7 + JOBS.indexOf(def) * 101 + 3;
   job = { def, steps: def.steps(seed), at: 0, seed, mistakes: 0, time: 0, late: false, warned: 0 };
   if (hero.car !== boat && hero.x > -330) dockBoat();
+  if (def.id === 'fly' && hero.car !== heli) Object.assign(heli, { x: PAD.x, z: PAD.z, y: 0, h: -Math.PI / 2, v: 0, vx: 0, vz: 0, vy: 0, pitch: 0, roll: 0 }); // the cargo waits at the pad
   $('menu').hidden = true; toast(def.brief, `Dana: ${def.name}`, 9000); if (def.id === 'kick') audio.alarm();
 }
 const dockBoat = () => Object.assign(boat, { x: DOCK.x, z: DOCK.z, h: Math.PI + 0.2, v: 0, vx: 0, vz: 0 });
@@ -413,6 +414,8 @@ function simulate(dt: number) {
   // Job progress
   const s = step();
   if (job && s && live) {
+    // Already on foot at the place where the pickup should bring you? Then nobody needs the pickup.
+    const [drive, there] = job.steps.slice(job.at + 1); if (!c && s.need === 'pickup' && s.r === 0 && !s.action && drive?.need === 'pickup' && !drive.action && !drive.run && there?.need === 'foot' && far(drive.at, hero) < drive.r + 25) { job.at += 2; audio.good(); toast('You are already there. No need for the pickup.', 'Dana'); }
     if (job.at >= (job.def.clockFrom ?? 0)) job.time += dt;
     if (job.def.limit && !job.late && job.time > job.def.limit) { job.late = true; job.mistakes++; toast({ kick: 'You took too long. The kick is bigger now.', rescue: 'They are getting very cold. Hurry!', storm: 'The waves are over the boat limit now. Get in, quickly!', fire: 'The fire is getting bigger. Where are you?' }[job.def.id] ?? 'You are late.', job.def.id === 'kick' ? 'Lars, driller' : 'Radio'); audio.alarm(); }
     if (job.def.id === 'leak' && job.at <= 1) {
@@ -495,7 +498,9 @@ function hud() {
   if (searching) { const v = Math.round(clamp(100 * (1 - (far(leakAt(job!.seed), me()) - 3) / 60), 0, 100)); setText('gas-value', c ? 'Off in vehicle' : `${v}%`); $('gas-fill').style.width = `${c ? 0 : v}%`; }
   const talk = !c && people.some((q) => far(q, hero) < 3 && Math.abs(q.y - hero.y) < 2), lift = liftHere(), a = s?.action && ready(s) ? s.action : atSite() ? 'Start' : lift >= 0 ? LIFT[lift].label : talk ? 'Talk' : '';
   $('act').hidden = !a; if (a) setText('act-label', a); $('act').classList.toggle('talk', a === 'Talk');
-  const near = c ?? closeCar(); $('ride').hidden = !near; if (near) setText('ride-label', c ? 'Get out' : 'Get in');
+  const near = c ?? closeCar(); $('ride').hidden = !near; if (near) setText('ride-label', c ? 'Get out' : 'Get in'); $('ride').classList.toggle('call', !!near && !c && near === wanted);
+  // The column of light shows the way from far off. Close up it goes away, so that nobody stands inside it; a vehicle has an arrow over its roof.
+  if (t) { const d = Math.hypot(camera.position.x - t.x, camera.position.z - t.z); light.opacity = 0.32 * clamp((d - 9) / 14, 0, 1); arrow.visible = !!wanted && c !== wanted; arrow.position.y = (wanted === heli ? 5.4 : wanted === truck ? 3.4 : 4.8) + 0.25 * Math.sin(clock * 4); arrow.rotation.y = clock * 1.5; }
   $('valley').classList.toggle('call', build.call); beacon.visible = !!t && playing && !build.on; if (t) { beacon.position.set(t.x, t.y ?? Math.max(height(t.x, t.z), SEA), t.z); beacon.scale.setScalar(1).setX(1 + 0.08 * Math.sin(clock * 4)).setZ(1 + 0.08 * Math.sin(clock * 4)); }
 }
 

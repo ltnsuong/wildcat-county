@@ -24,3 +24,11 @@ The game runs inside a small iPhone app (Capacitor 8). Everything the app needs 
 ## What is different in the app
 `src/native.ts` and `App/App/Game.swift` belong together: the saved game is also kept as a file, which is part of the phone's backup, and wins, mistakes and bumps are felt as vibration. A game from the website does not move into the app. Invitations point to the website; in the app the friend types the field number.
 GitHub builds the app on a Mac after every change (`.github/workflows/ios.yml`), starts it in a simulator and checks that it saves. It does not sign or upload anything.
+
+## Only the game changed?
+
+This fetches the newest game and leaves your Xcode settings alone. Then Product, Archive, Distribute App. Xcode counts the build number up by itself when it uploads.
+
+```bash
+git -C ~/wildcat-county-new fetch && git -C ~/wildcat-county-new checkout origin/main -- ios/App/App/public
+```

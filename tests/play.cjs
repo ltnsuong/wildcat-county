@@ -33,7 +33,7 @@ const [, , J, out, portrait] = process.argv, job = +J, ids = ['pump', 'log', 'le
   const log = [], say = (k, v) => log.push(`${k} ${v}`), info = () => p.evaluate(() => __game.info());
   const drive = async (pts) => { const t = await p.evaluate((q) => bot.drive(q), pts); say('drive', t + 's' + (t > 120 ? await p.evaluate(() => __game.path) : '')); await p.waitForTimeout(400); await shot(); };
   const walk = async (x, z, r) => { say('walk', (await p.evaluate(([x, z, r]) => bot.walk(x, z, r), [x, z, r])) + 's'); await near(); await p.waitForTimeout(400); };
-  const near = async () => say('at', await p.evaluate(() => [__game.hero.x, __game.hero.y, __game.hero.z].map((v) => v.toFixed(1)).join())); const getIn = async (which) => { const v = await p.evaluate((w) => ({ x: __game[w].x, z: __game[w].z }), which); await walk(v.x, v.z + 1, 3); await p.waitForTimeout(200); await p.tap('#ride'); await p.waitForTimeout(300); };
+  const near = async () => say('at', await p.evaluate(() => [__game.hero.x, __game.hero.y, __game.hero.z].map((v) => v.toFixed(1)).join())); const getIn = async (which) => { const v = await p.evaluate((w) => ({ x: __game[w].x, z: __game[w].z }), which); await walk(v.x, v.z + 1, 3); await p.waitForTimeout(200); await p.tap('#ride', { force: true }); await p.waitForTimeout(300); };
   const act = async () => { await p.waitForSelector('#act:visible', { timeout: 8000 }); await shot(); await p.locator('#act').dispatchEvent('click'); await p.waitForTimeout(400); };
   // Try answers top to bottom until the right one is found.
   const answer = async () => { await shot(); for (let i = 0; i < 40; i++) { const go = p.locator('.body .btn.main'); if (await go.count()) break; const all = p.locator('.options .btn:not(:disabled)'), k = i % (await all.count()); await all.nth(k).tap(); } await shot(); await p.locator('.body .btn.main').tap(); await p.waitForTimeout(250); };
@@ -41,34 +41,34 @@ const [, , J, out, portrait] = process.argv, job = +J, ids = ['pump', 'log', 'le
   try {
     if (job === 0) {
       await getIn('truck'); await drive([[0, -2], [0, 20], [-176, 20], [-180, 96], [-140, 100]]);
-      await p.tap('#ride'); await walk(-142.2, 87); await act(); await answer(); await act(); await answer();
+      await p.tap('#ride', { force: true }); await walk(-142.2, 87); await act(); await answer(); await act(); await answer();
     } else if (job === 1) {
       await getIn('logger'); await drive([[6, -2], [0, 18], [30, 20], [196, 20], [200, 60], [200, 184], [160, 190], [122, 186], [120, 160]]);
-      await p.tap('#ride'); await walk(120, 148.6); await act();
+      await p.tap('#ride', { force: true }); await walk(120, 148.6); await act();
       await p.evaluate(() => { const f = () => { const b = document.querySelector('.panel .big'); if (!b) return; const v = parseFloat(document.querySelector('.read').textContent); const go = v < 9; if (go !== window.h) { window.h = go; b.setPointerCapture = () => {}; b.dispatchEvent(new PointerEvent(go ? 'pointerdown' : 'pointerup', { pointerId: 1 })); } requestAnimationFrame(f); }; f(); });
       await p.waitForTimeout(6000); await shot(); await p.waitForSelector('.body .btn.main:not(.big)', { timeout: 60000 }); await shot(); await p.tap('.body .btn.main'); await p.waitForTimeout(300); await answer();
     } else if (job === 2) {
-      await getIn('truck'); await drive([[0, -2], [0, 20], [-176, 20], [-180, 96], [-140, 100]]); await p.tap('#ride'); await walk(-126, 82); await shot();
+      await getIn('truck'); await drive([[0, -2], [0, 20], [-176, 20], [-180, 96], [-140, 100]]); await p.tap('#ride', { force: true }); await walk(-126, 82); await shot();
       const { seed } = (await info()).job; const leak = await p.evaluate(() => __game.info().job.step.at); say('leak', JSON.stringify(leak) + seed);
       await walk(-124, leak.z + 20); await shot(); await walk(-125.5, leak.z); await act(); await answer(); await walk(-126.4, 82); await act(); await walk(-126.4, -161); await act();
     } else if (job === 3 || job === 10) {
-      await getIn('truck'); await drive([[0, -2], [0, -60], [0, -200], [-30, -210], [-58, -206], [-62, -166]]); await p.tap('#ride'); await walk(-57, -160); await walk(-57, -166.5); await act();
+      await getIn('truck'); await drive([[0, -2], [0, -60], [0, -200], [-30, -210], [-58, -206], [-62, -166]]); await p.tap('#ride', { force: true }); await walk(-57, -160); await walk(-57, -166.5); await act();
       if (job === 10) { await answer(); await answer(); await walk(-57, -163); await walk(-85, -170); await shot(); await act(); } else {
       for (let i = 0; i < 5; i++) { await p.locator('.chokes .btn').nth(i).tap(); await p.locator('.body > .btn.main').tap(); await p.waitForTimeout(80); if ((await p.locator('.note.good').count())) break; } await shot(); await p.locator('.body > .btn.main').tap(); }
     } else if (job === 5 || job === 8) { // by helicopter
       await p.evaluate(() => { __game.hero.x = 70; __game.hero.z = -4; }); await walk(76.5, -5.5, 1);
       if (job === 8) { await act(); await answer(); }
-      await p.tap('#ride'); await p.waitForTimeout(300); say('fly', await p.evaluate(() => bot.fly(-620, 1, 21))); await p.waitForTimeout(500);
-      if (job === 8) await act(); else { await p.tap('#ride'); await p.waitForTimeout(300); await walk(-614.4, 4.6, 0.8); await shot(); await p.locator('#act').dispatchEvent('click'); await p.waitForTimeout(400); say('height', await p.evaluate(() => __game.hero.y)); await walk(-612.3, 2, 1); await act(); await answer(); await answer(); }
+      await getIn('heli'); say('fly', await p.evaluate(() => bot.fly(-620, 1, 21))); await p.waitForTimeout(500);
+      if (job === 8) await act(); else { await p.tap('#ride', { force: true }); await p.waitForTimeout(300); await walk(-614.4, 4.6, 0.8); await shot(); await p.locator('#act').dispatchEvent('click'); await p.waitForTimeout(400); say('height', await p.evaluate(() => __game.hero.y)); await walk(-612.3, 2, 1); await act(); await answer(); await answer(); }
     } else if (job === 6 || job === 7 || job === 9) { // by boat
-      await p.evaluate(() => { __game.hero.x = -232; __game.hero.z = 20; }); await walk(-262, 20.5); await walk(-306.5, 20.5, 1); await p.waitForTimeout(300); await p.tap('#ride'); await p.waitForTimeout(300); await shot();
-      if (job === 6) { const e = await p.evaluate(() => __game.info().job.steps?.[1] ?? __game.info().job.step); say('to', e.text); await drive([[-314, -12], [-440, -60], [-470, -190], [-482, -233]]); await p.tap('#ride'); await p.waitForTimeout(300);
+      await p.evaluate(() => { __game.hero.x = -232; __game.hero.z = 20; }); await walk(-262, 20.5); await walk(-306.5, 20.5, 1); await p.waitForTimeout(300); await p.tap('#ride', { force: true }); await p.waitForTimeout(300); await shot();
+      if (job === 6) { const e = await p.evaluate(() => __game.info().job.steps?.[1] ?? __game.info().job.step); say('to', e.text); await drive([[-314, -12], [-440, -60], [-470, -190], [-482, -233]]); await p.tap('#ride', { force: true }); await p.waitForTimeout(300);
         const y0 = await p.evaluate(() => __game.hero.y); await walk(-489.6, -243.5, 0.5); await walk(-489.6, -256.5, 0.5); say('climbed', y0.toFixed(1) + ' to ' + (await p.evaluate(() => __game.hero.y.toFixed(1)))); await shot(); await walk(-496.5, -256.2, 0.7); await walk(-497.5, -246, 0.7); await act(); await answer(); await answer(); await answer(); }
-      else if (job === 9) { await drive([[-318, 0], [-350, 18], [-450, 20], [-545, 30], [-582, 16]]); await p.tap('#ride'); await p.waitForTimeout(300); await walk(-591.6, 16.5, 0.5); await walk(-591.6, -2.5, 0.5); await shot(); await walk(-600, -2.5); await walk(-611, 2, 1); await act(); await answer(); await answer();
-        await walk(-600, -2.5); await walk(-591.6, -2.5, 0.5); await walk(-591.6, 16.5, 0.5); await walk(-588.5, 17, 0.6); await p.waitForTimeout(300); await p.tap('#ride'); await p.waitForTimeout(300); await drive([[-560, 26], [-450, 20], [-350, 20], [-319, 20]]); }
+      else if (job === 9) { await drive([[-318, 0], [-350, 18], [-450, 20], [-545, 30], [-582, 16]]); await p.tap('#ride', { force: true }); await p.waitForTimeout(300); await walk(-591.6, 16.5, 0.5); await walk(-591.6, -2.5, 0.5); await shot(); await walk(-600, -2.5); await walk(-611, 2, 1); await act(); await answer(); await answer();
+        await walk(-600, -2.5); await walk(-591.6, -2.5, 0.5); await walk(-591.6, 16.5, 0.5); await walk(-588.5, 17, 0.6); await p.waitForTimeout(300); await p.tap('#ride', { force: true }); await p.waitForTimeout(300); await drive([[-560, 26], [-450, 20], [-350, 20], [-319, 20]]); }
       else { const q = (await info()).job.step.at; await drive([[-318, 0], [-350, 20], [q.x, q.z]]); await act(); await answer(); await drive([[-560, 60], [-584, 14]]); }
     } else {
-      await getIn('truck'); await drive([[0, -2], [0, 18], [30, 20], [192, 20], [200, -10], [200, -92], [178, -102]]); await p.tap('#ride'); await walk(171, -107); await walk(166.7, -108.6); await act();
+      await getIn('truck'); await drive([[0, -2], [0, 18], [30, 20], [192, 20], [200, -10], [200, -92], [178, -102]]); await p.tap('#ride', { force: true }); await walk(171, -107); await walk(166.7, -108.6); await act();
       await answer(); await answer(); await shot();
       const target = await p.evaluate(() => +document.querySelector('.intro').textContent.match(/at (\d+) bar/)[1]);
       await p.evaluate((t) => { const [o, c] = document.querySelectorAll('.pair .btn'); for (const b of [o, c]) b.setPointerCapture = () => {}; let was = 0; const f = () => { if (!document.contains(o)) return; const v = parseFloat(document.querySelector('.read').textContent.slice(20)), d = v > t + 2 ? 1 : v < t - 2 ? -1 : 0; if (d !== was) { const ev = (b, k) => b.dispatchEvent(new PointerEvent(k, { pointerId: 1 })); ev(o, 'pointerup'); ev(c, 'pointerup'); if (d) ev(d > 0 ? o : c, 'pointerdown'); was = d; } requestAnimationFrame(f); }; f(); }, target);

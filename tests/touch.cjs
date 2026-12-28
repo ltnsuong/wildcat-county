@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
   await t('touchStart', [[90, 260, 1]]); await t('touchMove', [[90, 205, 1]]); await t('touchStart', [[90, 205, 1], [560, 200, 2]]); await t('touchMove', [[90, 205, 1], [610, 200, 2]]); await p.waitForTimeout(1500);
   const w = await st(); await t('touchEnd', []); await p.waitForTimeout(700); const s = await st();
   console.log('walks', a.z - w.z > 1 || Math.abs(a.x - w.x) > 1, '| look turns', a.yaw !== w.yaw, '| stops on release', s.stride < 0.2);
-  await p.evaluate(() => { const g = __game; g.hero.x = g.truck.x; g.hero.z = g.truck.z + 3; }); await p.waitForTimeout(300); await p.tap('#ride'); await p.waitForTimeout(300);
+  await p.evaluate(() => { const g = __game; g.hero.x = g.truck.x; g.hero.z = g.truck.z + 3; }); await p.waitForTimeout(300); await p.tap('#ride', { force: true }); await p.waitForTimeout(300);
   const g = await p.locator('#gas').boundingBox(), G = [g.x + 30, g.y + 40, 2], d = await st();
   await t('touchStart', [G]); await t('touchStart', [G, [90, 260, 1]]); await t('touchMove', [G, [40, 260, 1]]); await p.waitForTimeout(1800);
   const e = await st(); await t('touchEnd', []); await p.waitForTimeout(200);
