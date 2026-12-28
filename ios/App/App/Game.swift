@@ -8,7 +8,6 @@ class GameViewController: CAPBridgeViewController {
         webView?.allowsBackForwardNavigationGestures = false
     }
     override var prefersStatusBarHidden: Bool { true }
-    override var prefersHomeIndicatorAutoHidden: Bool { false }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [.bottom, .top] }
 
     #if DEBUG
