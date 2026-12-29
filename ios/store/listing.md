@@ -38,3 +38,21 @@ No sign-in is needed. Tap Play to start. The whole game is inside the app and wo
 Other players: on the home screen of the player's country, tap Towns or Field. Nothing can be typed there. Company names are put together from word lists in the game, partners in a field choose from eight ready sentences, and a town is only the positions of buildings.
 Deleting: Towns, then Stop sharing, deletes everything on the server at once.
 The app adds vibration and saving in the phone's own storage and backup.
+
+---
+
+# For version 1.1 (coins, films, accounts). Use only when the coins are sold and AdMob is set up
+
+**Description:** replace "No ads. No purchases. No sign-up." with: "Coins can be earned by playing or bought. Films are your choice: watch one, get coins. An account is optional. The whole game can be played without buying."
+
+**Purchases** (type: consumable): `wildcat.coins.80` "80 coins", `wildcat.coins.250` "250 coins", `wildcat.coins.700` "700 coins". Each needs a price and a picture of the shop for the review.
+
+**AdMob:** put the app ID into `GADApplicationIdentifier` and the unit ID of the rewarded ad into `WildcatFilmUnit` (`ios/App/App/Info.plist`). In AdMob, create the consent message for Europe (Privacy & messaging). Put `app-ads.txt` on the website named in the App Store.
+
+**App privacy:** besides today's answers, add what Google lists for its SDK (device ID, coarse location, product interaction, advertising data, crash and performance data), used for third-party advertising; tracking: no, because the ads are not personalised. Check Google's current list before answering.
+
+**Age rating:** answer again; there is advertising now, and coins are no gambling and no surprise boxes.
+
+**Privacy page, to add:** "If you watch a film for coins, the film comes from Google AdMob. Only after you tap Watch does Google receive technical data of your device, such as its IP address and an identifier of the app, to show the film, count it and prevent fraud. We ask for ads that are not personalised. Where the law asks for it, you choose first, and you can change the choice in the shop." Also change the sentence "There are no ads".
+
+**Notes for the reviewer, to add:** An account is optional: Shop, then "Keep my game in an account". Delete it in the same place.
