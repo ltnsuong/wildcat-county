@@ -1,7 +1,7 @@
 /** Before the first game: the player makes a character. It stands in the light at the camp and changes with every choice. */
 import * as T from 'three';
 import { human, type Look } from './human';
-import { cleanName, HAIR, HATS, read, SKINS, typing, UNIFORMS, type Self } from './me';
+import { cleanName, HAIR, HATS, read, SKINS, typing, UNIFORMS, wardrobe, type Self } from './me';
 import { Kit } from './models';
 import { groundMaterial, mirrorSky } from './surface';
 
@@ -24,7 +24,7 @@ export function makeMaker(host: HTMLElement, tap: () => void) {
   const wears = (l: Look, u: (typeof UNIFORMS)[number]) => u.top === l.top && u.sleeve === l.sleeve && u.low === l.low;
   const parts: Record<Tab, () => string> = {
     body: () => two('sex', 'Character', ['man', 'Man'], ['woman', 'Woman'], me.look.sex) + dots('skin', SKINS, me.look.skin, 'Skin') + dots('hair', HAIR, me.look.hair, 'Hair') + two('long', 'Hair style', ['', 'Short'], ['1', 'Ponytail'], me.look.long ? '1' : ''),
-    uniform: () => `<div class="suits">${UNIFORMS.map((u) => `<button type="button" data-suit="${u.id}" aria-pressed="${wears(me.look, u)}"><i><b style="background:${u.sleeve}"></b><b style="background:${u.top}"></b><b style="background:${u.sleeve}"></b><em style="background:${u.low}"></em></i>${u.name}</button>`).join('')}</div>`,
+    uniform: () => `<div class="suits">${wardrobe().map((u) => `<button type="button" data-suit="${u.id}" aria-pressed="${wears(me.look, u)}"><i><b style="background:${u.sleeve}"></b><b style="background:${u.top}"></b><b style="background:${u.sleeve}"></b><em style="background:${u.low}"></em></i>${u.name}</button>`).join('')}</div>`,
     extras: () => dots('hat', HATS, me.look.hat, 'Hard hat', 'None') + two('glasses', 'Safety glasses', ['', 'Off'], ['1', 'On'], me.look.glasses ? '1' : '') + two('bands', 'Reflective bands', ['', 'Off'], ['1', 'On'], me.look.bands ? '1' : ''),
   };
   const draw = () => {
@@ -38,9 +38,9 @@ export function makeMaker(host: HTMLElement, tap: () => void) {
   const change = (round = false) => { man.dress!(me.look); const front = 0.35 + Math.round((spin - 0.35) / (Math.PI * 2)) * Math.PI * 2; spin = front + (round ? Math.PI * 2 : 0); tap(); draw(); };
   sheet.onclick = (e) => {
     const b = (e.target as HTMLElement).closest('button'); if (!b) return; const d = b.dataset;
-    if (d.tab) { tab = d.tab as Tab; tap(); draw(); } else if (d.suit) { const { id: _, name: __, ...u } = UNIFORMS.find((x) => x.id === d.suit)!; me.look = { ...me.look, ...u }; change(true); }
+    if (d.tab) { tab = d.tab as Tab; tap(); draw(); } else if (d.suit) { const { id: _, name: __, ...u } = wardrobe().find((x) => x.id === d.suit)!; me.look = { ...me.look, ...u }; change(true); }
     else if (d.set) { const i = d.set.indexOf(':'), key = d.set.slice(0, i), v = d.set.slice(i + 1); me.look = { ...me.look, [key]: key === 'sex' || key === 'skin' || key === 'hair' ? v : key === 'hat' ? v || null : !!v }; if (key === 'sex') me.look.long = v === 'woman'; change(); }
-    else if (b.classList.contains('dice')) { const { id: _, name: __, ...u } = pick(UNIFORMS), sex = pick(['man', 'woman'] as const); me.look = { ...me.look, ...u, sex, long: sex === 'woman' && Math.random() < 0.7, skin: pick(SKINS), hair: pick(HAIR), hat: pick(HATS), glasses: Math.random() < 0.3 }; change(true); }
+    else if (b.classList.contains('dice')) { const { id: _, name: __, ...u } = pick(wardrobe()), sex = pick(['man', 'woman'] as const); me.look = { ...me.look, ...u, sex, long: sex === 'woman' && Math.random() < 0.7, skin: pick(SKINS), hair: pick(HAIR), hat: pick(HATS), glasses: Math.random() < 0.3 }; change(true); }
     else if (b.classList.contains('go')) { const i = sheet.querySelector('input')!; if (!me.name) { i.classList.add('miss'); i.placeholder = 'Please type a name'; i.focus(); return; } tap(); const f = end; end = null; host.hidden = true; document.body.classList.remove('making'); f?.(me); }
   };
   return {

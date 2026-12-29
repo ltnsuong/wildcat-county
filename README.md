@@ -109,6 +109,10 @@ Limits: the money on the phone is not checked, so a cheater can pay with money t
 
 **Flights and wipes.** `src/film.ts` shows the flight between countries, a tap ends it.
 
+**Coins and the shop.** `src/shop.ts`: coins come with every level, once a day, from a film and from the App Store; they buy uniforms (looks only), double sales for 30 minutes and game money. No surprise boxes, and the whole game works without them. `src/store.ts` talks to StoreKit in `ios/App/App/Game.swift`. A pack appears only when App Store Connect knows its product (`wildcat.coins.80`, `.250`, `.700`, consumable); the website never sells. A film appears only when `filmReady` in Swift says so: no advertising network is built in yet. Coins are kept in the saved game, so a player who changes the save can cheat, but only alone.
+
+**Accounts.** `src/account.ts` and `supabase/migrations/0004_accounts.sql`: a user name and a password, no e-mail, so a lost password cannot be replaced. The account keeps a copy of the saved game. When two devices have different games, the player chooses. Tests: `tests/accounts.sql` and `tests/shop.cjs` on a local Postgres.
+
 **On a phone.** A new player starts in the valley; the field on foot is behind "Walk", which explains its controls the first time (`#walk` in the address starts there, for the tests). Talks go on with a tap anywhere, locked buttons stay hidden until they work, and the views from above have a sound button. Countries show an arrow only for the suggestion, for what is not automatic yet and for the three cheapest upgrades; a tap on any well or building opens it as well. The clock of an accident stops while another app is in front. `node tests/phone.cjs <folder>` plays the first minute.
 
 ## Pictures and shapes from others

@@ -13,6 +13,9 @@ import { pickShadows } from './shadows';
 import { makeFilm } from './film';
 import { makeStage } from './stage';
 import { lightFrom, simpler } from './surface';
+import { makeShop, type Wallet } from './shop';
+import type { Account } from './account';
+import * as Nb from './neighbours';
 import { makeMaker } from './maker';
 import { read, self, wear, type Self } from './me';
 import { prepare, render, tuneOf, type Mood } from './music';
@@ -30,14 +33,14 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const far = (a: P2, b: P2) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // ------------------------------------------------------------------ save
-interface Save { money: number; stars: Record<string, number>; runs: Record<string, number>; hour: number; muted: boolean; sky: Sky | 'auto'; vale: ValeSave; world?: JourneySave; self?: Self }
+interface Save { money: number; stars: Record<string, number>; runs: Record<string, number>; hour: number; muted: boolean; sky: Sky | 'auto'; vale: ValeSave; world?: JourneySave; self?: Self; shop?: Wallet; account?: Account }
 const KEY = 'wildcat-county/save';
 const save: Save = { money: 0, stars: {}, runs: {}, hour: 9, muted: false, sky: 'auto', vale: freshVale() };
 // If the browser hands over the saved game late, a new game must never be written over it.
 let ours = false; const kept = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
 { const raw = kept(); if (raw) { ours = true; try { Object.assign(save, JSON.parse(raw)); } catch { /* start fresh */ } } }
 save.vale = { ...freshVale(), ...save.vale }; if (save.self) wear(read(save.self));
-const store = () => { if (!ours && kept()) return; ours = true; const text = JSON.stringify(save); backup(KEY, text); try { localStorage.setItem(KEY, text); } catch { /* playing without saving */ } };
+let frozen = false; const store = () => { if (frozen) return; if (!ours && kept()) return; ours = true; const text = JSON.stringify(save); backup(KEY, text); try { localStorage.setItem(KEY, text); } catch { /* playing without saving */ } };
 const done = () => JOBS.filter((j) => save.stars[j.id]).length;
 
 // ------------------------------------------------------------------ scene
@@ -95,7 +98,7 @@ const emit = (x: number, y: number, z: number, tint: string, size: number, up: n
 // ------------------------------------------------------------------ the green valley
 const probe = new T.Vector3();
 const onScreen = (x: number, y: number, z: number) => { probe.set(x, y, z).project(camera); return { x: (probe.x * 0.5 + 0.5) * innerWidth, y: (0.5 - probe.y * 0.5) * innerHeight, ok: probe.z < 1 && Math.abs(probe.x) < 1.15 && Math.abs(probe.y) < 1.25 }; };
-const build = makeBuild({ fly: (t) => { if (still) return; cut(0.8, t.evening ? '#fff0e2' : '#f7fbff'); film.start(t); }, arrived: film.done, cut: () => cut(), 
+const build = makeBuild({ levelUp: () => shop.level(), fly: (t) => { if (still) return; cut(0.8, t.evening ? '#fff0e2' : '#f7fbff'); film.start(t); }, arrived: film.done, cut: () => cut(), 
   save, store: () => store(), world, toast: (t, w) => toast(t, w), stop: () => { stopInput(); audio.drive(0, false); }, where: () => me(),
   bring(x, z) {
     if (job || busy) return 'Finish or drop your field job first. You can drop it in the Jobs menu.'; if (hero.car === heli && !landed()) return 'Land the helicopter first.';
@@ -268,9 +271,12 @@ const full = $('full'); full.hidden = !document.fullscreenEnabled; full.onclick 
 // The browser sometimes hands over the saved game late or not at all. Then the second copy brings it back.
 const second = ours ? Promise.resolve(null) : restore(KEY);
 /** The player makes or changes the character. The name and the looks stay on this device. */
+const shop = makeShop({ save, store, toast, card: (html) => build.trip.card(html), busy: () => playing && (build.trip.busy || build.puzzle || !$('modal').hidden || !$('talk').hidden || !$('styles').hidden),
+  replace(s, a) { for (const k of Object.keys(save)) delete (save as unknown as Record<string, unknown>)[k]; Object.assign(save, s, { account: a }); ours = true; store(); frozen = true; /* the browser needs a moment to write it down */ setTimeout(() => location.reload(), 700); } });
+$('account').hidden = !Nb.available; const nameIt = () => { $('account').textContent = save.account ? `Account: ${save.account.name}` : 'Account'; }; nameIt(); $('account').onclick = async () => { audio.start(); audio.tap(); await shop.account(); nameIt(); };
 async function create() { const s = await maker.open(self.now); wear(s); save.self = s; store(); cut(); }
 $('mylook').hidden = !save.self; $('mylook').onclick = async () => { audio.start(); audio.tap(); $('title').hidden = true; await create(); $('title').hidden = false; };
-$('play').onclick = async () => { if (!ours) { const old = kept() ?? (await second); if (old) { try { localStorage.setItem(KEY, old); } catch { /* use it as it is */ } ours = true; try { Object.assign(save, JSON.parse(old)); } catch { /* start fresh */ } location.reload(); return; } } audio.start(); audio.tap(); if (!save.self) { $('title').hidden = true; await create(); } playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (location.hash === '#walk') walk(); else if (build.started) build.resume(); else build.open(); };
+$('play').onclick = async () => { if (!ours) { const old = kept() ?? (await second); if (old) { try { localStorage.setItem(KEY, old); } catch { /* use it as it is */ } ours = true; try { Object.assign(save, JSON.parse(old)); } catch { /* start fresh */ } location.reload(); return; } } audio.start(); audio.tap(); await shop.check(); if (frozen) return; if (!save.self) { $('title').hidden = true; await create(); } playing = true; document.body.classList.add('playing'); $('title').hidden = true; look.yaw = 0; if (location.hash === '#walk') walk(); else if (build.started) build.resume(); else build.open(); };
 /** The field on foot. The first time, it explains the controls and starts the first job. */
 let shownHow = false;
 const walk = () => {
@@ -454,7 +460,7 @@ function simulate(dt: number) {
   else if (swimming) { const f = Math.min(1, hero.stride * 1.3); h.position.set(hero.x, hero.y + 1.2 * f + waveAt(hero.x, hero.z), hero.z); h.rotation.set(1.3 * f, hero.h, 0, 'YXZ'); hero.p.pose(hero.phase, Math.max(0.35, hero.stride)); }
   else { h.position.set(hero.x, hero.y, hero.z); h.rotation.set(0, hero.h, 0); hero.p.pose(hero.phase, hero.stride); }
   for (const m of world.moving) m.tick(clock, dt);
-  build.tick(clock, dt);
+  build.tick(clock, dt); shop.tick(dt);
   const m4 = new T.Matrix4(); puff.forEach((q, i) => { q.life -= dt; q.y += q.up * dt; q.x += wx.wind.x * 0.25 * dt; q.z += wx.wind.z * 0.25 * dt; const f = Math.max(0, q.life / q.max); m4.makeScale(1, 1, 1).scale(new T.Vector3().setScalar(q.life > 0 ? q.size * (1.5 - f) * Math.min(1, f * 3) : 0)).setPosition(q.x, q.y, q.z); puffs.setMatrixAt(i, m4); }); puffs.instanceMatrix.needsUpdate = true;
   audio.drive(c === heli ? 19 + 6 * Math.sin(clock * 40) : c?.v ?? 0, !!c && live);
 }

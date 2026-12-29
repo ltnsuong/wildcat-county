@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import StoreKit
 
 /// Shows the game. No status bar, and the screen edges belong to the game first.
 class GameViewController: CAPBridgeViewController {
@@ -22,7 +23,7 @@ class GameViewController: CAPBridgeViewController {
     #endif
 }
 
-/// The saved game as a file, and vibration. The other side is src/native.ts.
+/// The saved game as a file, vibration, and the shop below. The other side is src/native.ts.
 @objc(GamePlugin)
 class GamePlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "GamePlugin"
@@ -30,7 +31,13 @@ class GamePlugin: CAPPlugin, CAPBridgedPlugin {
     let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "load", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "buzz", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "buzz", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "products", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "buy", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "unfinished", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "finish", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "filmReady", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "film", returnType: CAPPluginReturnPromise)
     ]
 
     /// In Application Support, so it is part of the phone's backup and moves to a new phone.
@@ -61,4 +68,59 @@ class GamePlugin: CAPPlugin, CAPBridgedPlugin {
             call.resolve()
         }
     }
+}
+
+/// Coins from the App Store. The other side is src/store.ts.
+/// A purchase is finished only after the game has saved the coins, so a crash in between loses nothing.
+extension GamePlugin {
+    @objc func products(_ call: CAPPluginCall) {
+        let ids = call.getArray("ids", String.self) ?? []
+        Task {
+            do {
+                let found = try await Product.products(for: ids)
+                call.resolve(["list": found.map { ["id": $0.id, "price": $0.displayPrice] }])
+            } catch { call.reject("no shop") }
+        }
+    }
+
+    @objc func buy(_ call: CAPPluginCall) {
+        let id = call.getString("id") ?? ""
+        Task { @MainActor in
+            do {
+                guard let product = try await Product.products(for: [id]).first else { call.resolve(["state": "failed"]); return }
+                switch try await product.purchase() {
+                case .success(.verified): call.resolve(["state": "done"])
+                case .success(.unverified): call.resolve(["state": "failed"])
+                case .userCancelled: call.resolve(["state": "cancelled"])
+                case .pending: call.resolve(["state": "pending"])
+                @unknown default: call.resolve(["state": "failed"])
+                }
+            } catch { call.resolve(["state": "failed"]) }
+        }
+    }
+
+    /// Paid, checked by the system, and not yet handed over.
+    @objc func unfinished(_ call: CAPPluginCall) {
+        Task {
+            var list: [[String: String]] = []
+            for await result in Transaction.unfinished {
+                if case .verified(let t) = result, t.revocationDate == nil { list.append(["tx": String(t.id), "id": t.productID]) }
+            }
+            call.resolve(["list": list])
+        }
+    }
+
+    @objc func finish(_ call: CAPPluginCall) {
+        let tx = call.getString("tx") ?? ""
+        Task {
+            for await result in Transaction.unfinished {
+                if case .verified(let t) = result, String(t.id) == tx { await t.finish() }
+            }
+            call.resolve()
+        }
+    }
+
+    /// Rewarded films need an advertising network. Until one is chosen there are none, and the game does not offer them.
+    @objc func filmReady(_ call: CAPPluginCall) { call.resolve(["state": "none"]) }
+    @objc func film(_ call: CAPPluginCall) { call.resolve(["state": "none"]) }
 }

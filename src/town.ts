@@ -1,6 +1,7 @@
 /** The valley from above: clients walk up and buy, wells put out barrels, and you tap to collect and sell. */
 import { CHAPTERS, PEOPLE, PRODUCTS, type Product, type Task, type Who } from './content';
 import { play } from './chime';
+import { GOLD } from './shop';
 import { HOUSE } from './homeland';
 import { COIN } from './portrait';
 import { portrait } from './photo';
@@ -40,7 +41,7 @@ const WALKER = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="27" cy="
 export const TOOLS = { valley: `${FIELD}<b>Valley</b>`, travel: `${CAR}<b>Travel</b>`, jobs: `${LIST}<b>Jobs</b>`, games: `${PAD}<b>Games</b>` };
 export const MUTE = '<button class="mute" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="#46525e"/><path class="wave" d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" fill="none" stroke="#46525e" stroke-width="2" stroke-linecap="round"/><path class="cross" d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="#d9342b" stroke-width="2.2" stroke-linecap="round"/></svg></button>';
 /** One frame for every view from above. Top: what you have. Bottom card: what to do now. Bar: where to go, always in the same order. */
-export const frame = (chips: string, left: [string, string, string][], right: [string, string, string][]) => { const tab = ([d, i, t]: [string, string, string]) => `<button data-${d === 'clients' ? 'pin="store:clients"' : `do="${d}"`}>${i}<b>${t}</b></button>`; return `<div class="pins"></div><header><button class="walk lv" data-do="level"></button><b class="where"></b>${chips}${MUTE}</header><div class="stores"></div><p class="b-tip" role="status"></p><footer><div class="nowbar"></div></footer><nav class="side">${left.map(tab).join('')}${MINI}${right.map(tab).join('')}</nav>`; };
+export const frame = (chips: string, left: [string, string, string][], right: [string, string, string][]) => { const tab = ([d, i, t]: [string, string, string]) => `<button data-${d === 'clients' ? 'pin="store:clients"' : `do="${d}"`}>${i}<b>${t}</b></button>`; return `<div class="pins"></div><button class="gold" data-do="shop" aria-label="Shop and coins">${GOLD}<b></b><i>+</i></button><header><button class="walk lv" data-do="level"></button><b class="where"></b>${chips}${MUTE}</header><div class="stores"></div><p class="b-tip" role="status"></p><footer><div class="nowbar"></div></footer><nav class="side">${left.map(tab).join('')}${MINI}${right.map(tab).join('')}</nav>`; };
 /** The goods in the tanks, under the money. */
 export const goodsRow = (list: { id: string; art: string; name: string }[]) => list.map((g) => `<button class="store" data-p="${g.id}" data-pin="store:${g.id}" aria-label="${g.name} in the tanks">${g.art}<b></b></button>`).join('');
 

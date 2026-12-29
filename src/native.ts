@@ -1,8 +1,8 @@
 /** The iPhone app. In the browser all of this does nothing. The other side is ios/App/App/Game.swift. */
-interface Bridge { isNativePlatform?(): boolean; nativePromise?(plugin: string, method: string, data: object): Promise<{ text?: string } | undefined> }
+interface Bridge { isNativePlatform?(): boolean; nativePromise?(plugin: string, method: string, data: object): Promise<{ text?: string; list?: unknown; state?: string } | undefined> }
 const cap = (globalThis as { Capacitor?: Bridge }).Capacitor;
 export const native = cap?.isNativePlatform?.() === true && !!cap.nativePromise;
-const ask = (method: string, data: object = {}) => cap!.nativePromise!('Game', method, data);
+export const ask = (method: string, data: object = {}) => cap!.nativePromise!('Game', method, data);
 export type Buzz = 'light' | 'heavy' | 'success' | 'warning';
 export const buzz = (kind: Buzz) => { if (native) ask('buzz', { kind }).catch(() => 0); };
 /** The saved game as a file of the app. iOS may clear the storage of a web view, but never this file. */

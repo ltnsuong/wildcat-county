@@ -10,6 +10,7 @@ import * as N from './nation';
 import { placeOf } from './places';
 import { myName } from './me';
 import * as L from './land';
+import { factor, GOLD, LEVEL } from './shop';
 import { bank, prize, type Endless } from './levels';
 import * as A from './accidents';
 import * as D from './duties';
@@ -24,7 +25,7 @@ export interface JourneySave { xp: number; level: number; at: number; lands: Rec
   /** Only for players who let others see their town: the key, and the name of the company. */
   net?: Net }
 export interface JourneyHost {
-  save: { money: number; vale: { level: number; done: Record<string, number> }; stars: Record<string, number>; world?: JourneySave }; store(): void; calm: boolean; screen: Screen; toast(t: string): void;
+  save: { money: number; vale: { level: number; done: Record<string, number> }; stars: Record<string, number>; world?: JourneySave }; store(): void; levelUp(): void; calm: boolean; screen: Screen; toast(t: string): void;
   /** Shows a card and gives back the number of the button. */
   card(html: string): Promise<number>; home(on: boolean): void; puzzle(): Promise<number>; leave(): void;
   /** Shows the flight to another place; the place itself is already there. `cut`: only a wipe of clouds. */
@@ -53,7 +54,7 @@ export function makeJourney(h: JourneyHost) {
 
   // ---- experience
   let parties = 0; const gain = (n: number) => { w.xp += Math.round(n * (land ? L.expFactor(land) : 1)); const now = L.levelOf(w.xp); parties += Math.max(0, now - w.level); };
-  async function party() { if (!parties || busy || gaming) return; parties--; w.level++; const g = L.levelGift(w.level), was = L.rank(w.level - 1), is = L.rank(w.level); h.save.money += g; h.store(); play.win(); await card(`<div class="card"><p class="medal">${w.level}</p><h2>Level ${w.level}!</h2><p>${was === is ? `You are a great ${is.toLowerCase()}.` : `You are promoted to <b>${is.toLowerCase()}</b>.`}</p><p class="reward">${$n(g)} ${COIN}</p><button class="go" data-v="1">Thank you</button></div>`); }
+  async function party() { if (!parties || busy || gaming) return; parties--; w.level++; const g = L.levelGift(w.level), was = L.rank(w.level - 1), is = L.rank(w.level); h.save.money += g; h.levelUp(); h.store(); play.win(); await card(`<div class="card"><p class="medal">${w.level}</p><h2>Level ${w.level}!</h2><p>${was === is ? `You are a great ${is.toLowerCase()}.` : `You are promoted to <b>${is.toLowerCase()}</b>.`}</p><p class="reward">${$n(g)} ${COIN} &nbsp; ${LEVEL} ${GOLD}</p><button class="go" data-v="1">Thank you</button></div>`); }
   const badge = () => `Lv ${w.level}`, rank = () => `${L.rank(w.level)}. ${L.short(L.xpFor(w.level + 1) - w.xp)} more experience to level ${w.level + 1}.`;
 
   // ---- games
@@ -270,7 +271,7 @@ export function makeJourney(h: JourneyHost) {
   }
   /** Hands the goods to the waiting client. Automatic sales do the same, only more quietly. */
   function sale(g: L.Good, from: DOMRect | null, auto = false) {
-    if (!view.crowd.serve(g)) return 0; const n = L.sell(land!, g); h.save.money += n; if (g === 'oil') view.truck(); gain(auto ? 2 : 10); if (!auto) { helped |= 2; h.store(); }
+    if (!view.crowd.serve(g)) return 0; const n = L.sell(land!, g) * factor(); h.save.money += n; if (g === 'oil') view.truck(); gain(auto ? 2 : 10); if (!auto) { helped |= 2; h.store(); }
     if (from && b.on) b.fly(store(g).getBoundingClientRect(), from, icon(g), auto ? 2 : 5, () => { if (!auto) play.coin(); b.fly(from, q('#l-coins').getBoundingClientRect(), COIN, auto ? 3 : 7, () => { b.bump(q('#l-coins')); if (!auto) play.coin(); }); }); return n;
   }
   /** Where something is on the screen, or null when it cannot be seen. */
@@ -297,7 +298,7 @@ export function makeJourney(h: JourneyHost) {
   const source = () => w.lands[w.last ?? 0] as L.Land | undefined, rate = (l: L.Land) => L.autoIncome(l) / 2 + L.royalty(l) / 60; let part = 0;
   const nat = makeHomeland({ nation, money: () => h.save.money, pay, store() { L.goodName.bonus = N.bonus(nation); h.store(); }, gain, screen: h.screen, calm: h.calm, badge, rank, world: () => void world(), games: () => void room(), earn, prize: () => $n(most(game())), card, income: () => { const l = source(); return l && rate(l) > 0 ? { name: L.title(l.i), perMinute: L.about(rate(l) * 60) } : null; }, abroad: () => { const l = source(); if (l && !(L.finished(l) && !w.lands[l.i + 1])) enter(l); else void travel(l ? l.i + 1 : 0); }, busy: () => busy || gaming, neighbours: Nb.available ? () => void neighbours() : null, field: () => void partners.open(), visit: (what) => void visit(what) });
   return {
-    get scene() { return nat.on ? nat.scene : view.scene; }, badge, rank, gain, room, world, save: w, act: (k: string, id: string) => act[k]?.(id, root.getBoundingClientRect()),
+    get scene() { return nat.on ? nat.scene : view.scene; }, badge, rank, gain, room, world, card, save: w, act: (k: string, id: string) => act[k]?.(id, root.getBoundingClientRect()),
     get on() { return !!land || nat.on; }, get busy() { return busy || gaming; }, get playing() { return gaming; }, get view() { return nat.on ? nat.view : b.view; }, earn, prize: () => $n(most(game())), goNation, /** For tests: how often things go wrong, and one accident at once. */ set chance(n: number) { chance = n; }, accident: (id = '') => { const l = land ?? source()!, a = A.ACCIDENTS.find((x) => x.id === id)!; return accident(l, l.plots.findIndex((p) => p.s === 2 && (!a.gas || p.p === 'gas')), a.at, id); }, get nation() { return nation; }, get land() { return land; }, get open() { return open(); }, get at() { return w.at; },
     /** Continue where the player left off. */
     resume() { if (w.at === -2 && open()) { goNation(false); return true; } if (w.at >= 0 && w.lands[w.at]) { enter(w.lands[w.at], false); return true; } return false; },
@@ -305,7 +306,7 @@ export function makeJourney(h: JourneyHost) {
     party: () => void party(),
     tick(t: number, dt: number) {
       shared(dt);
-      if (nat.on) { nat.tick(t, dt); if (w.net && Nb.available && !busy && !gaming && !nat.holding && (netIn -= dt) < 0) { netIn = 30; void share().catch(() => 0); if (Date.now() - giftAt > 600000) { giftAt = Date.now(); void mail().catch(() => 0); } } const l = source(); if (l) { crew(l, dt); /* Trouble abroad reaches the player at home by phone, less often */ if (!busy && !gaming && !nat.holding && (trouble += dt) > L.calm(l)) { trouble = 0; mishap(l); } l.seen = Date.now(); if ((part += rate(l) * dt) >= 1) { h.save.money += Math.floor(part); part %= 1; } } if ((saveIn -= dt) < 0) { saveIn = 5; h.store(); } return; }
+      if (nat.on) { nat.tick(t, dt); if (w.net && Nb.available && !busy && !gaming && !nat.holding && (netIn -= dt) < 0) { netIn = 30; void share().catch(() => 0); if (Date.now() - giftAt > 600000) { giftAt = Date.now(); void mail().catch(() => 0); } } const l = source(); if (l) { crew(l, dt); /* Trouble abroad reaches the player at home by phone, less often */ if (!busy && !gaming && !nat.holding && (trouble += dt) > L.calm(l)) { trouble = 0; mishap(l); } l.seen = Date.now(); if ((part += rate(l) * dt) >= 1) { h.save.money += Math.floor(part) * factor(); part %= 1; } } if ((saveIn -= dt) < 0) { saveIn = 5; h.store(); } return; }
       const l = land; if (!l) return; clock += dt; L.run(l, dt); l.seen = Date.now(); view.tick(t, dt, h.calm, b.at); if ((saveIn -= dt) < 0) { saveIn = 5; h.store(); }
       if ((scan += dt) > 0.4) { scan = 0; automatic(l); }
       crew(l, dt);

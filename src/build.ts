@@ -1,4 +1,5 @@
 /** The green valley: story, stars, clients and puzzles. It uses the county's own player, money and jobs. */
+import { factor } from './shop';
 import { CHAPTERS, INTRO, PEOPLE, PERKS, PRODUCTS, TASKS, type Line, type Perk, type Product, type Task, type Who } from './content';
 import { play, sound, wake } from './chime';
 import { COIN, PIECE_DEFS, STAR } from './portrait';
@@ -17,7 +18,7 @@ export interface Host {
   save: { money: number; muted: boolean; vale: ValeSave; stars: Record<string, number>; world?: JourneySave }; store(): void; world: Parameters<typeof buildVale>[0]; toast(text: string, who?: string): void; stop(): void;
   /** Put the player on foot at a place in the world. Returns why not, or ''. */
   bring(x: number, z: number): string; where(): { x: number; z: number }; blocks(x: number, z: number, dir: number): boolean;
-  fly(trip: Trip): void; arrived(): Promise<void>; cut(): void;
+  fly(trip: Trip): void; arrived(): Promise<void>; cut(): void; levelUp(): void;
   /** Where a point of the world is on the screen. */
   screen(x: number, y: number, z: number): { x: number; y: number; ok: boolean };
 }
@@ -44,7 +45,7 @@ export function makeBuild(h: Host) {
   const produce = (sec: number) => { for (const o of SOURCES) if (makes(o.p)) { const q = PRODUCTS[o.p], have = ready[o.id] ?? 0; let n = Math.min(Math.max(0, cap(o) - have), (pace(o.p) * sec) / SOURCES.filter((x) => x.p === o.p).length); if (q.uses) { n = Math.min(n, Math.max(0, g.stock.oil - (g.order.oil?.need ?? 0), Math.min(g.stock.oil, pace('oil') * 0.4 * sec)) / q.uses); g.stock.oil -= Math.max(0, n) * q.uses; } ready[o.id] = have + Math.max(0, n); vale.fill(o.id, ready[o.id] / cap(o)); if (!g.order[o.p]) newOrder(o.p); } };
   const collect = (o: Source) => { const n = Math.min(Math.floor(ready[o.id] ?? 0), Math.floor(room(o.p) - g.stock[o.p])); if (n < 1) return 0; ready[o.id] -= n; g.stock[o.p] += n; told[o.p] = true; h.store(); return n; };
   const wants = (): Product[] => { const c = next()?.chapter ?? 5; return KINDS.filter((p) => makes(p) || (g.intro && TASKS.find((t) => t.id === PRODUCTS[p].from)!.chapter <= Math.max(1, c))); };
-  const sell = (p: Product) => { const o = g.order[p]!, pay = worth(p, o.need), quiet = auto(p); g.stock[p] -= o.need; h.save.money += pay; newOrder(p); trip.gain(quiet ? 2 : 10); if (!quiet) h.store(); return pay; };
+  const sell = (p: Product) => { const o = g.order[p]!, pay = worth(p, o.need) * factor(), quiet = auto(p); g.stock[p] -= o.need; h.save.money += pay; newOrder(p); trip.gain(quiet ? 2 : 10); if (!quiet) h.store(); return pay; };
   async function upgrade(p: Product) {
     for (;;) { const c = upCost(p), n = up(p), ok = h.save.money >= c, q = PRODUCTS[p], e = $('#modal'), rate = (l: number) => ((pace(p) / grow(p)) * 1.2 ** (l - 1) * 60).toFixed(0);
       e.innerHTML = `<div class="card"><header class="end"><button class="x" data-v="0" aria-label="Close">×</button></header><h2>${q.label[0].toUpperCase() + q.label.slice(1)}, level ${n}</h2><p class="odds"><span>Now<b>${rate(n)}/min</b></span><span>Level ${n + 1}<b>${rate(n + 1)}/min</b></span></p><p>${n < 2 ? `<b>Level 2 is automatic:</b> your ${q.label} goes to the tanks and sells by itself.` : `Automatic: your ${q.label} sells by itself.`}</p><button class="go" data-v="1" ${ok ? '' : 'disabled'}>Upgrade for ${money(c)}</button>${ok ? '' : `<p class="short">You need ${money(c - h.save.money)} more.</p>`}</div>`;
@@ -61,7 +62,7 @@ export function makeBuild(h: Host) {
     badge: () => trip.badge(), rank: () => trip.rank(),
     act(what) { if (what === 'world') void trip.world(); else if (what === 'games') { if (!talking) void trip.room(); } else if (what === 'home') trip.goNation(); else if (what === 'pay') void payByGame(); else if (what === 'leave') enter(false); else if (what === 'steps') void steps(); else { const t = next(); if (t) void doTask(t); } },
   }, vale);
-  const trip = makeJourney({ save: h.save, store: h.store, calm, screen: h.screen, fly: h.fly, arrived: h.arrived, cut: h.cut, toast: (t) => { if (inTown) town.tip(t); else h.toast(t); }, home: (on) => { if (on && !inTown) town.home(); enter(on); }, leave: () => enter(false),
+  const trip = makeJourney({ save: h.save, store: h.store, levelUp: h.levelUp, calm, screen: h.screen, fly: h.fly, arrived: h.arrived, cut: h.cut, toast: (t) => { if (inTown) town.tip(t); else h.toast(t); }, home: (on) => { if (on && !inTown) town.home(); enter(on); }, leave: () => enter(false),
     async card(html) { const e = $('#modal'); e.innerHTML = html; e.hidden = false; const r = await press('#modal'); e.hidden = true; return r; },
     async puzzle() { h.store(); const r = await openPuzzle(g.level, purse(), calm); if (r) { h.save.money += r.coins + 50 * r.stars; g.level++; h.store(); } return r?.stars ?? 0; } });
   const purse = () => ({ coins: () => h.save.money, pay: (n: number) => { h.save.money -= n; h.store(); }, extra: 0 });
