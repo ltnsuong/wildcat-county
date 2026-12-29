@@ -6,15 +6,15 @@ import { SUITS, owned, wear, self } from './me';
 import { available } from './neighbours';
 import * as Sale from './store';
 
-export interface Wallet { coins: number; own: string[]; day?: string; twice?: number; bought: string[] }
-export const LEVEL = 5, DAILY = 10, FILM = 5, TWICE = 30;
+export interface Wallet { coins: number; own: string[]; day?: string; films?: number; filmDay?: string; twice?: number; bought: string[] }
+export const LEVEL = 5, DAILY = 10, FILM = 5, FILMS_A_DAY = 8, TWICE = 30;
 /** What a pack in the App Store holds. The price comes from the App Store, never from here. */
 export const PACKS: Record<string, number> = { 'wildcat.coins.80': 80, 'wildcat.coins.250': 250, 'wildcat.coins.700': 700 };
 /** Game money for coins, measured by the present of the player's level, so that it stays useful. */
 const CASH = [{ cost: 10, gifts: 4 }, { cost: 40, gifts: 20 }], SPEED = 20;
 const whole = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0);
 /** Reads a saved wallet; anything odd becomes empty. */
-export const readWallet = (x: unknown): Wallet => { const w = (x && typeof x === 'object' ? x : {}) as Partial<Wallet>, list = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : []); return { coins: whole(w.coins), own: list(w.own).filter((k) => SUITS.some((s) => s.id === k)), day: typeof w.day === 'string' ? w.day : undefined, twice: whole(w.twice), bought: list(w.bought) }; };
+export const readWallet = (x: unknown): Wallet => { const w = (x && typeof x === 'object' ? x : {}) as Partial<Wallet>, list = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : []); return { coins: whole(w.coins), own: list(w.own).filter((k) => SUITS.some((s) => s.id === k)), day: typeof w.day === 'string' ? w.day : undefined, films: whole(w.films), filmDay: typeof w.filmDay === 'string' ? w.filmDay : undefined, twice: whole(w.twice), bought: list(w.bought) }; };
 let mine: Wallet = readWallet(null);
 /** Two while double sales run, otherwise one. */
 export const factor = (now = Date.now()) => ((mine.twice ?? 0) > now ? 2 : 1);
@@ -26,11 +26,11 @@ export const bring = (to: Wallet, from: Wallet) => { for (const b of from.bought
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 
 export const GOLD = '<svg viewBox="0 0 40 40" class="goldcoin" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#c97a08"/><circle cx="20" cy="19" r="16.500" fill="#ffc928"/><circle cx="20" cy="19" r="11.500" fill="none" stroke="#e09a10" stroke-width="2.200"/><path d="M20 11.500l2.300 4.900 5.300.7-3.900 3.700 1 5.300-4.700-2.600-4.700 2.600 1-5.300-3.900-3.700 5.300-.7z" fill="#fff6cf"/></svg>';
-interface Host { save: { money: number; self?: { look: object }; shop?: Wallet; account?: A.Account; world?: { level: number } }; store(): void; card(html: string): Promise<number>; busy(): boolean; /** Puts another saved game in the place of this one and starts again. */ replace(s: A.Save, a: A.Account): void; toast(t: string): void }
+interface Host { save: { money: number; self?: { look: object }; shop?: Wallet; account?: A.Account; world?: { level: number } }; store(): void; card(html: string): Promise<number>; busy(): boolean; muted(): boolean; /** Silence while a film runs. */ hush(on: boolean): void; /** Puts another saved game in the place of this one and starts again. */ replace(s: A.Save, a: A.Account): void; toast(t: string): void }
 export function makeShop(h: Host) {
   mine = h.save.shop = readWallet(h.save.shop); mine.own.forEach((k) => owned.add(k));
   const x = '<button class="x" data-v="0" aria-label="Close">×</button>', dollars = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`, level = () => h.save.world?.level ?? 1, field = (id: string) => document.querySelector<HTMLInputElement>(`#modal #${id}`)?.value ?? '';
-  let packs: Sale.Pack[] = [], film = false, dirty = 0, stuck = false, open = false;
+  let packs: Sale.Pack[] = [], film: Sale.Film = { on: false, choices: false }, dirty = 0, stuck = false, open = false;
   const paint = () => { const t = Math.ceil(((mine.twice ?? 0) - Date.now()) / 60000); document.querySelectorAll('.gold').forEach((e) => { const s = `${mine.coins.toLocaleString('en-US')}${t > 0 ? `|×2 ${t} min` : ''}`; if ((e as HTMLElement).dataset.s === s) return; (e as HTMLElement).dataset.s = s; e.querySelector('b')!.textContent = mine.coins.toLocaleString('en-US'); e.querySelector('i')!.textContent = t > 0 ? `×2 ${t} min` : '+'; e.classList.toggle('new', mine.day !== today()); }); };
   const add = (n: number) => { mine.coins += n; h.store(); paint(); }, pay = (n: number) => { if (mine.coins < n) return false; mine.coins -= n; return true; };
   const info = (title: string, text: string, go = 'OK', no = '') => h.card(`<div class="card"><h2>${title}</h2><p>${text}</p><button class="go" data-v="1">${go}</button>${no ? `<button class="go plain" data-v="0">${no}</button>` : ''}</div>`);
@@ -39,18 +39,18 @@ export function makeShop(h: Host) {
 
   async function shop() {
     for (;;) {
-      const free = mine.day !== today(), left = Math.ceil(((mine.twice ?? 0) - Date.now()) / 60000), price = (n: number) => `${GOLD}${n}`, item = (v: number, pic: string, t: string, p: string, go: string, off = false) => `<article class="ware"><div class="pic2">${pic}</div><div><b>${t}</b><p class="ask">${p}</p></div><button class="go" data-v="${v}" ${off ? 'disabled' : ''}>${go}</button></article>`;
+      const free = mine.day !== today(), more = Math.max(0, FILMS_A_DAY - (mine.filmDay === today() ? mine.films ?? 0 : 0)), left = Math.ceil(((mine.twice ?? 0) - Date.now()) / 60000), price = (n: number) => `${GOLD}${n}`, item = (v: number, pic: string, t: string, p: string, go: string, off = false) => `<article class="ware"><div class="pic2">${pic}</div><div><b>${t}</b><p class="ask">${p}</p></div><button class="go" data-v="${v}" ${off ? 'disabled' : ''}>${go}</button></article>`;
       const suit = (s: (typeof SUITS)[number]) => `<i class="suit"><b style="background:${s.sleeve}"></b><b style="background:${s.top}"></b><b style="background:${s.sleeve}"></b><em style="background:${s.low}"></em></i>`;
       const r = await h.card(`<div class="card list shop"><header><h2>Shop</h2><span class="have">${price(mine.coins)}</span>${x}</header>
-        ${item(1, GOLD, 'Present of the day', `${DAILY} coins, every day`, free ? 'Take' : 'Tomorrow', !free)}${film ? item(2, FILMS, 'Watch a short film', `An advertisement. You get ${FILM} coins`, 'Watch') : ''}
+        ${item(1, GOLD, 'Present of the day', `${DAILY} coins, every day`, free ? 'Take' : 'Tomorrow', !free)}${film.on ? item(2, FILMS, 'Watch a short film', `An advertisement for ${FILM} coins, ${more} left today`, 'Watch', !more) : ''}
         <h3>Uniforms</h3>${SUITS.map((s, i) => item(20 + i, suit(s), s.name, owned.has(s.id) ? 'You have it' : 'New look, for good', owned.has(s.id) ? 'Wear' : price(s.price))).join('')}
         <h3>For your company</h3>${item(10, X2, `Double sales, ${TWICE} minutes`, left > 0 ? `Runs for ${left} more min` : 'Clients everywhere pay twice', price(SPEED))}${CASH.map((c, i) => item(11 + i, CASHPIC, dollars(levelGift(level()) * c.gifts), 'Money for wells and buildings', price(c.cost))).join('')}
         ${packs.length ? `<h3>More coins</h3>${packs.map((p, i) => item(40 + i, GOLD, `${PACKS[p.id]} coins`, 'Bought in the App Store', p.price)).join('')}<p class="ask">Real money. Ask your parents first if you are a child.</p>` : ''}
-        <p class="ask">You get ${LEVEL} coins with every level. The whole game can be played without buying.</p>${available ? `<button class="go plain" data-v="3">${h.save.account ? `Account: ${h.save.account.name}` : 'Keep my game in an account'}</button>` : ''}</div>`);
+        <p class="ask">You get ${LEVEL} coins with every level. The whole game can be played without buying.</p>${available ? `<button class="go plain" data-v="3">${h.save.account ? `Account: ${h.save.account.name}` : 'Keep my game in an account'}</button>` : ''}${film.choices ? '<button class="go plain" data-v="4">Advertising choices</button>' : ''}</div>`);
       if (!r) return;
       if (r === 1) { if (mine.day !== today()) { mine.day = today(); add(DAILY); play.coin(); } }
-      else if (r === 2) { const ok = await Sale.watch(); if (ok) { add(FILM); play.coin(); } else await info('No film right now', 'Please try again later.'); film = await Sale.filmReady(); }
-      else if (r === 3) await account();
+      else if (r === 2) { h.hush(true); const wait = document.querySelector<HTMLElement>('#modal')!; wait.innerHTML = '<div class="card"><h2>One moment</h2><p>The film is loading.</p></div>'; wait.hidden = false; const ok = await Sale.watch(h.muted()); wait.hidden = true; h.hush(false); if (ok) { mine.films = (mine.filmDay === today() ? mine.films ?? 0 : 0) + 1; mine.filmDay = today(); add(FILM); play.coin(); } else await info('No coins this time', 'There was no film, or it was closed before its end.'); film = await Sale.filmReady(); }
+      else if (r === 3) await account(); else if (r === 4) { await Sale.choices(); film = await Sale.filmReady(); }
       else if (r === 10) { if (await enough(SPEED)) { mine.twice = Math.max(Date.now(), mine.twice ?? 0) + TWICE * 60000; h.store(); paint(); play.build(); } }
       else if (r < 20) { const c = CASH[r - 11]; if (await enough(c.cost)) { h.save.money += levelGift(level()) * c.gifts; h.store(); paint(); play.coin(); } }
       else if (r < 40) { const s = SUITS[r - 20]; if (!owned.has(s.id)) { if (!(await enough(s.price))) continue; mine.own.push(s.id); owned.add(s.id); play.build(); } const { id: _, name: __, price: ___, ...u } = s; wear({ ...self.now, look: { ...self.now.look, ...u } }); h.save.self = self.now; h.store(); paint(); h.toast(`You wear ${s.name} now.`); }

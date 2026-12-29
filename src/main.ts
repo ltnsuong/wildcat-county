@@ -271,7 +271,7 @@ const full = $('full'); full.hidden = !document.fullscreenEnabled; full.onclick 
 // The browser sometimes hands over the saved game late or not at all. Then the second copy brings it back.
 const second = ours ? Promise.resolve(null) : restore(KEY);
 /** The player makes or changes the character. The name and the looks stay on this device. */
-const shop = makeShop({ save, store, toast, card: (html) => build.trip.card(html), busy: () => playing && (build.trip.busy || build.puzzle || !$('modal').hidden || !$('talk').hidden || !$('styles').hidden),
+const shop = makeShop({ save, store, toast, muted: () => save.muted, hush: (on) => audio.mute(on || save.muted), card: (html) => build.trip.card(html), busy: () => playing && (build.trip.busy || build.puzzle || !$('modal').hidden || !$('talk').hidden || !$('styles').hidden),
   replace(s, a) { for (const k of Object.keys(save)) delete (save as unknown as Record<string, unknown>)[k]; Object.assign(save, s, { account: a }); ours = true; store(); frozen = true; /* the browser needs a moment to write it down */ setTimeout(() => location.reload(), 700); } });
 $('account').hidden = !Nb.available; const nameIt = () => { $('account').textContent = save.account ? `Account: ${save.account.name}` : 'Account'; }; nameIt(); $('account').onclick = async () => { audio.start(); audio.tap(); await shop.account(); nameIt(); };
 async function create() { const s = await maker.open(self.now); wear(s); save.self = s; store(); cut(); }

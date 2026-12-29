@@ -1,5 +1,5 @@
 /** The iPhone app. In the browser all of this does nothing. The other side is ios/App/App/Game.swift. */
-interface Bridge { isNativePlatform?(): boolean; nativePromise?(plugin: string, method: string, data: object): Promise<{ text?: string; list?: unknown; state?: string } | undefined> }
+interface Bridge { isNativePlatform?(): boolean; nativePromise?(plugin: string, method: string, data: object): Promise<{ text?: string; list?: unknown; state?: string; choices?: boolean } | undefined> }
 const cap = (globalThis as { Capacitor?: Bridge }).Capacitor;
 export const native = cap?.isNativePlatform?.() === true && !!cap.nativePromise;
 export const ask = (method: string, data: object = {}) => cap!.nativePromise!('Game', method, data);

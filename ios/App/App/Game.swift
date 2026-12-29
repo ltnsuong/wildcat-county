@@ -44,7 +44,8 @@ class GamePlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "unfinished", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "finish", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "filmReady", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "film", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "film", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "filmChoices", returnType: CAPPluginReturnPromise)
     ]
 
     /// In Application Support, so it is part of the phone's backup and moves to a new phone.
@@ -126,8 +127,4 @@ extension GamePlugin {
             call.resolve()
         }
     }
-
-    /// Rewarded films need an advertising network. Until one is chosen there are none, and the game does not offer them.
-    @objc func filmReady(_ call: CAPPluginCall) { call.resolve(["state": "none"]) }
-    @objc func film(_ call: CAPPluginCall) { call.resolve(["state": "none"]) }
 }
