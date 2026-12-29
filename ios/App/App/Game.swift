@@ -25,6 +25,20 @@ class GameViewController: CAPBridgeViewController {
               clearInterval(naming); name.value = 'Tester'; name.dispatchEvent(new Event('input')); document.querySelector('#maker .go').click();
             }, 500); 0
             """, completionHandler: nil)
+            self?.report()
+        }
+    }
+
+    /// Writes down every few seconds what the page is doing, for the automatic check.
+    private func report() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            self?.webView?.evaluateJavaScript("""
+            [document.readyState, document.body.className, 'maker ' + !document.getElementById('maker').hidden, window.__game ? 'frames ' + __game.info().calls + ' ratio ' + __game.info().ratio : 'no game', document.getElementById('play').textContent].join(' | ')
+            """) { value, error in
+                let text = "\(Date()) \(value ?? "-") \(error.map { String(describing: $0) } ?? "")"
+                if let folder = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) { try? Data(text.utf8).write(to: folder.appendingPathComponent("check.txt")) }
+                self?.report()
+            }
         }
     }
     #endif
