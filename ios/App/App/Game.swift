@@ -12,12 +12,19 @@ class GameViewController: CAPBridgeViewController {
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { [.bottom, .top] }
 
     #if DEBUG
-    /// The automatic check on GitHub starts the app with -autoplay, because nobody is there to tap Play.
+    /// The automatic check on GitHub starts the app with -autoplay, because nobody is there to tap Play and to name a character.
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         guard ProcessInfo.processInfo.arguments.contains("-autoplay") else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-            self?.webView?.evaluateJavaScript("document.getElementById('play').click()", completionHandler: nil)
+            self?.webView?.evaluateJavaScript("""
+            document.getElementById('play').click();
+            const naming = setInterval(() => {
+              const name = document.querySelector('#maker input');
+              if (!name || document.getElementById('maker').hidden) return;
+              clearInterval(naming); name.value = 'Tester'; name.dispatchEvent(new Event('input')); document.querySelector('#maker .go').click();
+            }, 500); 0
+            """, completionHandler: nil)
         }
     }
     #endif
