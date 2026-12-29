@@ -18,12 +18,15 @@ class GameViewController: CAPBridgeViewController {
         guard ProcessInfo.processInfo.arguments.contains("-autoplay") else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
             self?.webView?.evaluateJavaScript("""
-            document.getElementById('play').click();
+            // A slow simulator needs a while until the game listens to the button
             const naming = setInterval(() => {
+              if (!window.__game) return;
+              window.__since ??= Math.round(performance.now() / 1000);
+              if (document.body.classList.contains('playing')) { clearInterval(naming); return; }
               const name = document.querySelector('#maker input');
-              if (!name || document.getElementById('maker').hidden) return;
-              clearInterval(naming); name.value = 'Tester'; name.dispatchEvent(new Event('input')); document.querySelector('#maker .go').click();
-            }, 500); 0
+              if (name && !document.getElementById('maker').hidden) { name.value = 'Tester'; name.dispatchEvent(new Event('input')); document.querySelector('#maker .go').click(); }
+              else if (!document.getElementById('title').hidden) document.getElementById('play').click();
+            }, 3000); 0
             """, completionHandler: nil)
             self?.report()
         }
@@ -33,7 +36,7 @@ class GameViewController: CAPBridgeViewController {
     private func report() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             self?.webView?.evaluateJavaScript("""
-            [document.readyState, document.body.className, 'maker ' + !document.getElementById('maker').hidden, window.__game ? 'frames ' + __game.info().calls + ' ratio ' + __game.info().ratio : 'no game', document.getElementById('play').textContent].join(' | ')
+            [document.readyState, document.body.className, 'maker ' + !document.getElementById('maker').hidden, window.__game ? 'frames ' + __game.info().calls + ' ratio ' + __game.info().ratio : 'no game', document.getElementById('play').textContent, 'game ready after ' + window.__since + ' s', 'saved ' + !!localStorage.getItem('wildcat-county/save')].join(' | ')
             """) { value, error in
                 let text = "\(Date()) \(value ?? "-") \(error.map { String(describing: $0) } ?? "")"
                 if let folder = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true) { try? Data(text.utf8).write(to: folder.appendingPathComponent("check.txt")) }
